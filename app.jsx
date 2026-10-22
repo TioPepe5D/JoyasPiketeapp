@@ -49,6 +49,7 @@ const PRECIOS_INICIALES = {
   "Oro Goldfit": 1700,
   "Cadenas Delgadas": 650,
   "Anillos Microzircon": 950,
+  "Plata Italiana 925": 2400,
 };
 
 const COSTOS_REALES_INICIALES = {
@@ -65,6 +66,7 @@ const COSTOS_REALES_INICIALES = {
   "Oro Goldfit": 1300,
   "Cadenas Delgadas": 410,
   "Anillos Microzircon": 0,
+  "Plata Italiana 925": 1700,
 };
 
 const ICONOS_MATERIALES = {
@@ -81,6 +83,7 @@ const ICONOS_MATERIALES = {
   "Oro Goldfit": "🍯",
   "Cadenas Delgadas": "👩",
   "Anillos Microzircon": "💍",
+  "Plata Italiana 925": "🥈",
 };
 const ICONO_MATERIAL_DEFAULT = "💠";
 // Por nombre exacto y tambien por palabras clave, para que sirva con categorias nuevas
@@ -1045,6 +1048,8 @@ const GLOBAL_STYLES = `
   color: var(--ivory);
   padding: 12px 10px 12px 20px;
   font-variant-numeric: tabular-nums;
+  -webkit-text-security: disc;
+  text-security: disc;
 }
 .login-pin-input:focus { outline: none; border-color: var(--gold); box-shadow: 0 0 0 3px rgba(242,185,61,0.15); }
 .login-pin-acciones { display: flex; gap: 10px; width: 100%; }
@@ -1122,7 +1127,7 @@ const GLOBAL_STYLES = `
 .tab:hover { color: var(--ivory); }
 .tab-activo { color: var(--gold-bright); border-top-color: var(--gold); background: var(--gold-tint); }
 
-.contenido { flex: 1; padding: 18px 16px 90px; max-width: 720px; width: 100%; margin: 0 auto; }
+.contenido { flex: 1; padding: 18px 16px calc(90px + env(safe-area-inset-bottom)); max-width: 720px; width: 100%; margin: 0 auto; }
 
 .filtros-periodo { display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
 .chip {
@@ -1362,7 +1367,7 @@ const GLOBAL_STYLES = `
 .modal-acciones { display: flex; gap: 10px; margin-top: 6px; }
 .modal-acciones .btn { flex: 1; }
 .modal-pie {
-  position: sticky; bottom: -24px; z-index: 3; margin: 10px -18px -24px; padding: 12px 18px 24px;
+  margin: 10px -18px -24px; padding: 12px 18px 24px;
   background: var(--surface); border-top: 1px solid var(--border-strong);
 }
 .modal-pie .resumen-calculo { margin: 0 0 8px; padding: 9px 14px; }
@@ -1384,7 +1389,7 @@ a.btn { text-decoration: none; }
 .icon-btn-activo { color: var(--gold-bright); border-color: var(--gold); background: var(--gold-tint); }
 
 .venta-titulo { font-family: var(--font-display); font-size: 18px; font-weight: 600; margin: 0 0 14px; }
-.venta-form--embebido .modal-pie { bottom: 58px; margin: 14px -16px 0; padding: 12px 16px; }
+.venta-form--embebido .modal-pie { margin: 14px -16px 0; padding: 12px 16px; }
 .interruptor-regalo-label { font-size: 14px; }
 
 .resumen-detalle {
@@ -1686,6 +1691,7 @@ function LoginScreen({ personas, pins, onLogin }) {
             className="login-pin-input"
             type="text"
             inputMode="numeric"
+            autoComplete="off"
             maxLength={4}
             autoFocus
             value={pin}
@@ -4266,6 +4272,10 @@ function prepararConfig(config) {
     precios = { ...precios, "Aros Lisos": 950 };
     if (!faltantes.includes("precios")) faltantes.push("precios");
   }
+  if (precios["Plata Italiana 925"] == null) {
+    precios = { ...precios, "Plata Italiana 925": 2400 };
+    if (!faltantes.includes("precios")) faltantes.push("precios");
+  }
 
   const fusionReal = fusionarYEliminarCategorias(config.costosReales || COSTOS_REALES_INICIALES);
   let costosReales = fusionReal.catalogo;
@@ -4277,6 +4287,10 @@ function prepararConfig(config) {
   // 550 fue el valor provisorio de la primera version; el costo real correcto es 650.
   if (costosReales["Aros Lisos"] == null || costosReales["Aros Lisos"] === 550) {
     costosReales = { ...costosReales, "Aros Lisos": 650 };
+    if (!faltantes.includes("costosReales")) faltantes.push("costosReales");
+  }
+  if (costosReales["Plata Italiana 925"] == null) {
+    costosReales = { ...costosReales, "Plata Italiana 925": 1700 };
     if (!faltantes.includes("costosReales")) faltantes.push("costosReales");
   }
 
