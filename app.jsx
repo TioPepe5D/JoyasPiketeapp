@@ -41,6 +41,7 @@ const PRECIOS_INICIALES = {
   "Cadenas Mujer": 550,
   "Aros y Colgantes Microzircon": 850,
   "Colgantes Lisos": 950,
+  "Aros Lisos": 950,
   "Cadenas Microzircon": 800,
   "Tennis Normal": 800,
   "Tennis Conector": 850,
@@ -56,6 +57,7 @@ const COSTOS_REALES_INICIALES = {
   "Cadenas Mujer": 410,
   "Aros y Colgantes Microzircon": 550,
   "Colgantes Lisos": 550,
+  "Aros Lisos": 550,
   "Cadenas Microzircon": 660,
   "Tennis Normal": 450,
   "Tennis Conector": 500,
@@ -71,6 +73,7 @@ const ICONOS_MATERIALES = {
   "Cadenas Mujer": "👩",
   "Aros y Colgantes Microzircon": "💎",
   "Colgantes Lisos": "🔹",
+  "Aros Lisos": "🔹",
   "Cadenas Microzircon": "💎",
   "Tennis Normal": "🌟",
   "Tennis Conector": "🌟",
@@ -102,10 +105,6 @@ function fusionarYEliminarCategorias(catalogo) {
     }
     delete copia["Aros Microzircon"];
     delete copia["Colgantes Microzircon"];
-    cambio = true;
-  }
-  if (copia["Aros Lisos"] != null) {
-    delete copia["Aros Lisos"];
     cambio = true;
   }
   return { catalogo: copia, cambio };
@@ -2059,6 +2058,29 @@ function formatoMiles(valor) {
   return dec ? `${miles},${dec}` : miles;
 }
 
+// Campo de gramos: acepta coma o punto como decimal (los teclados en español traen coma).
+// Se ve con coma y el estado guarda el numero con punto ("8.5") para que parseFloat funcione.
+function InputGramos({ value, onChange, ...resto }) {
+  function alCambiar(e) {
+    let limpio = e.target.value.replace(/\./g, ",").replace(/[^\d,]/g, "");
+    const coma = limpio.indexOf(",");
+    if (coma !== -1) limpio = limpio.slice(0, coma + 1) + limpio.slice(coma + 1).replace(/,/g, "");
+    if (limpio.startsWith(",")) limpio = "0" + limpio;
+    onChange(limpio.replace(",", "."));
+  }
+
+  return (
+    <input
+      {...resto}
+      type="text"
+      inputMode="decimal"
+      autoComplete="off"
+      value={String(value == null ? "" : value).replace(".", ",")}
+      onChange={alCambiar}
+    />
+  );
+}
+
 function InputDinero({ value, onChange, ...resto }) {
   const ref = useRef(null);
   const caret = useRef(null);
@@ -2435,14 +2457,10 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, costosRe
               {it.tipo === "por_gramo" && (
                 <label className="campo">
                   <span>{it.esRegalo ? "Gramos regalados" : "Gramos vendidos"}</span>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    inputMode="decimal"
+                  <InputGramos
                     value={it.gramos}
-                    onChange={(e) => actualizarItem(it.id, { gramos: e.target.value })}
-                    placeholder="0.00"
+                    onChange={(v) => actualizarItem(it.id, { gramos: v })}
+                    placeholder="0,00"
                   />
                 </label>
               )}
@@ -2505,14 +2523,9 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, costosRe
                           {iconoMaterial(m)} {m}
                         </span>
                         <div className="fila-precio-input">
-                          <input
-                            type="number"
-                            min="0"
-                            step="0.01"
+                          <InputGramos
                             value={it.pesosLote[m] || ""}
-                            onChange={(e) =>
-                              actualizarItem(it.id, { pesosLote: { ...it.pesosLote, [m]: e.target.value } })
-                            }
+                            onChange={(v) => actualizarItem(it.id, { pesosLote: { ...it.pesosLote, [m]: v } })}
                             placeholder="0"
                           />
                           <span className="unidad">g</span>
@@ -4011,14 +4024,7 @@ function LoteModal({ mode, data, materiales, onCerrar, onGuardar }) {
                   {iconoMaterial(m)} {m}
                 </span>
                 <div className="fila-precio-input">
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={pesos[m] || ""}
-                    onChange={(e) => cambiarPeso(m, e.target.value)}
-                    placeholder="0"
-                  />
+                  <InputGramos value={pesos[m] || ""} onChange={(v) => cambiarPeso(m, v)} placeholder="0" />
                   <span className="unidad">g</span>
                 </div>
               </div>
@@ -4256,12 +4262,20 @@ function prepararConfig(config) {
     precios = { ...precios, "Anillos Microzircon": 950 };
     if (!faltantes.includes("precios")) faltantes.push("precios");
   }
+  if (precios["Aros Lisos"] == null) {
+    precios = { ...precios, "Aros Lisos": 950 };
+    if (!faltantes.includes("precios")) faltantes.push("precios");
+  }
 
   const fusionReal = fusionarYEliminarCategorias(config.costosReales || COSTOS_REALES_INICIALES);
   let costosReales = fusionReal.catalogo;
   if (!config.costosReales || fusionReal.cambio) faltantes.push("costosReales");
   if (costosReales["Anillos Microzircon"] == null) {
     costosReales = { ...costosReales, "Anillos Microzircon": 0 };
+    if (!faltantes.includes("costosReales")) faltantes.push("costosReales");
+  }
+  if (costosReales["Aros Lisos"] == null) {
+    costosReales = { ...costosReales, "Aros Lisos": 550 };
     if (!faltantes.includes("costosReales")) faltantes.push("costosReales");
   }
 
