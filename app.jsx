@@ -57,7 +57,7 @@ const COSTOS_REALES_INICIALES = {
   "Cadenas Mujer": 410,
   "Aros y Colgantes Microzircon": 550,
   "Colgantes Lisos": 550,
-  "Aros Lisos": 550,
+  "Aros Lisos": 650,
   "Cadenas Microzircon": 660,
   "Tennis Normal": 450,
   "Tennis Conector": 500,
@@ -4274,8 +4274,9 @@ function prepararConfig(config) {
     costosReales = { ...costosReales, "Anillos Microzircon": 0 };
     if (!faltantes.includes("costosReales")) faltantes.push("costosReales");
   }
-  if (costosReales["Aros Lisos"] == null) {
-    costosReales = { ...costosReales, "Aros Lisos": 550 };
+  // 550 fue el valor provisorio de la primera version; el costo real correcto es 650.
+  if (costosReales["Aros Lisos"] == null || costosReales["Aros Lisos"] === 550) {
+    costosReales = { ...costosReales, "Aros Lisos": 650 };
     if (!faltantes.includes("costosReales")) faltantes.push("costosReales");
   }
 
