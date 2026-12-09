@@ -40,6 +40,14 @@ const AYUDANTES = {
   Ignacio: [GERENTE, "Joyas BrilliantBlue"],
 };
 const USUARIOS = [...PERSONAS, ...Object.keys(AYUDANTES)];
+const MEDIOS_PAGO = [
+  { id: "efectivo", label: "Efectivo", icono: "💵" },
+  { id: "transferencia", label: "Transferencia", icono: "🏦" },
+];
+function textoMedioPago(id) {
+  const m = MEDIOS_PAGO.find((x) => x.id === id);
+  return m ? `${m.icono} ${m.label}` : "";
+}
 
 const PRECIOS_INICIALES = {
   "Cadenas Hombre": 520,
@@ -353,6 +361,7 @@ const COLORES_PERSONAS = {
   "Joyas Victory": "#4ADE80",
   "Joyero Maximo": "#A78BFA",
   StarJoyas: "#FB923C",
+  Ignacio: "#3B82F6",
 };
 const COLORES_LINEAS = ["#F2B93D", "#38BDF8", "#4ADE80", "#F472B6", "#A78BFA", "#FB923C", "#94A3B8"];
 function colorDe(nombre) {
@@ -435,7 +444,7 @@ function ventasACSV(ventas, costosReales, comisiones) {
     const s = String(x == null ? "" : x);
     return /[";\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
-  const cab = ["Fecha", "Hora", "Cliente", "Canal", "Agendó", "Atendió", "Pagó a", "Productos", "Gramos", "Costo", "Venta", "Ganancia", "Ticket costo"];
+  const cab = ["Fecha", "Hora", "Cliente", "Canal", "Agendó", "Atendió", "Pagó a", "Productos", "Gramos", "Costo", "Venta", "Ganancia", "Ticket costo", "Medio de pago", "Registró"];
   if (costosReales) cab.push("Costo real", "Mi ganancia real");
   const filas = [...ventas]
     .sort((a, b) => a.fecha.localeCompare(b.fecha) || (a.timestamp || "").localeCompare(b.timestamp || ""))
@@ -454,6 +463,8 @@ function ventasACSV(ventas, costosReales, comisiones) {
         v.precioVentaTotal || 0,
         v.gananciaTotal || 0,
         requiereTicketCosto(v) ? (ticketConfirmado(v) ? "Transferido" : "Sin ticket") : "-",
+        (MEDIOS_PAGO.find((m) => m.id === v.medioPago) || {}).label || "",
+        v.registradoPor || "",
       ];
       if (costosReales) {
         fila.push(calcularCostoRealVenta(v, costosReales), calcularGananciaRealVenta(v, costosReales, comisiones));
@@ -940,6 +951,21 @@ const GLOBAL_STYLES = `
 
 .app-shell * { box-sizing: border-box; }
 
+.app-shell.tema-azul {
+  --gold: #3B82F6;
+  --gold-bright: #7DB3FF;
+  --gold-deep: #1E4FB8;
+  --border: rgba(59,130,246,0.16);
+  --border-strong: rgba(59,130,246,0.34);
+  --gold-tint: rgba(59,130,246,0.09);
+  --gold-tint-2: rgba(59,130,246,0.18);
+}
+.tema-azul .toggle-btn.activo, .tema-azul .selector-material-item.seleccionado, .tema-azul .interruptor-regalo.activo { background: rgba(59,130,246,0.12); }
+.tema-azul .bloque-roles { background: rgba(59,130,246,0.05); }
+.tema-azul .bloque-monto { background: rgba(59,130,246,0.07); }
+.tema-azul .btn-primario { color: #fff; box-shadow: 0 2px 14px rgba(59,130,246,0.30); }
+.tema-azul .btn-primario:hover { background: linear-gradient(135deg, #9CC5FF, var(--gold-bright)); box-shadow: 0 2px 18px rgba(59,130,246,0.45); }
+.tema-azul .campo select:focus, .tema-azul .campo input:focus, .tema-azul .campo textarea:focus { box-shadow: 0 0 0 3px rgba(59,130,246,0.18); }
 .app-shell.tema-rosado {
   --gold: #F0529E;
   --gold-bright: #FF8FCB;
@@ -1219,6 +1245,10 @@ const GLOBAL_STYLES = `
 .positivo { color: var(--green); }
 .negativo { color: var(--red); }
 .venta-fila-detalle { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 6px; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.venta-registrada-por {
+  display: inline-block; margin-top: 8px; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
+  color: #BFD8FF; background: rgba(59,130,246,0.16); border: 1px solid rgba(59,130,246,0.45);
+}
 .venta-notas { margin-top: 6px; font-size: 12.5px; color: var(--muted); font-style: italic; }
 .detalle-privado {
   display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 8px; padding-top: 8px;
@@ -1899,6 +1929,8 @@ function VentaFila({ venta, onEditar, onDuplicar, onEliminar, onResumen, comisio
         })}
       </div>
 
+      {venta.registradoPor && <div className="venta-registrada-por">Venta realizada por {venta.registradoPor}</div>}
+
       <div className="roles-fila">
         <RolChip rol="Agendó" nombre={agendo} />
         <RolChip rol="Atendió" nombre={atendio} />
@@ -1936,7 +1968,7 @@ function VentaFila({ venta, onEditar, onDuplicar, onEliminar, onResumen, comisio
         {!ocultarGanancia && comisionAtendidoPor > 0 && (
           <span>Comision {venta.atendidoPor}: {formatCLP(comisionAtendidoPor)}</span>
         )}
-        {venta.registradoPor && <span>Registró {venta.registradoPor}</span>}
+        {venta.medioPago && <span>{textoMedioPago(venta.medioPago)}</span>}
         {tieneRegalo && <span>🎁 Incluye regalo</span>}
       </div>
       {venta.notas && <div className="venta-notas">{venta.notas}</div>}
@@ -2184,6 +2216,7 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, clientes
         })
       : [nuevoItemVacio(materiales, canalInicial === "online" ? "lote" : "por_gramo")]
   );
+  const [medioPago, setMedioPago] = useState((data && data.medioPago) || "");
   const [err, setErr] = useState("");
 
   function elegirNegocio(nombre) {
@@ -2288,6 +2321,7 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, clientes
       }
     }
     if (hayMonto && !(parseFloat(montoTotal) >= 0)) return "El monto total de la venta no es válido.";
+    if (esAyudante && !medioPago) return "Indica si el cliente pagó en efectivo o por transferencia.";
     if (!fecha) return "Selecciona la fecha.";
     if (!pagadoA) return "Selecciona a quién le pagó el cliente.";
     if (!atendio) return "Selecciona quién atendió al cliente.";
@@ -2350,6 +2384,7 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, clientes
       notas: notas.trim(),
       timestamp: (data && data.timestamp) || new Date().toISOString(),
     };
+    if (medioPago) venta.medioPago = medioPago;
     const registradoPor = (data && data.registradoPor) || (esAyudante ? usuario : "");
     if (registradoPor) venta.registradoPor = registradoPor;
     // El ticket del costo se mantiene al editar solo si no cambio el costo ni quien recibio el pago.
@@ -2464,6 +2499,24 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, clientes
             Venta Online: el primer producto parte en Lotes. Si el lote lleva un insumo incluido, agrégalo con «Agregar
             otro producto».
           </p>
+        )}
+
+        {esAyudante && (
+          <div className="campo">
+            <span>Medio de pago</span>
+            <div className="toggle-grupo">
+              {MEDIOS_PAGO.map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  className={`toggle-btn ${medioPago === m.id ? "activo" : ""}`}
+                  onClick={() => setMedioPago(m.id)}
+                >
+                  {m.icono} {m.label}
+                </button>
+              ))}
+            </div>
+          </div>
         )}
 
         <div className="bloque-roles">
@@ -2905,7 +2958,9 @@ function personaImplicada(v, nombre) {
 }
 
 function textoBusqueda(v) {
-  return [v.cliente, textoProductosVenta(v), v.notas, v.vendedor, v.atendidoPor, v.pagadoA].join(" ").toLowerCase();
+  return [v.cliente, textoProductosVenta(v), v.notas, v.vendedor, v.atendidoPor, v.pagadoA, v.registradoPor]
+    .join(" ")
+    .toLowerCase();
 }
 
 function ordenarVentasDesc(lista) {
@@ -4615,7 +4670,7 @@ function App() {
   const pendientesCosto = esGerente ? costosPendientes(ventas).cantidad : 0;
 
   return (
-    <div className={`app-shell ${temaRosado ? "tema-rosado" : ""}`}>
+    <div className={`app-shell ${esAyudante ? "tema-azul" : temaRosado ? "tema-rosado" : ""}`}>
       <style>{GLOBAL_STYLES}</style>
 
       {loading && <LoadingScreen />}
