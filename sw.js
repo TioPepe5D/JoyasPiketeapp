@@ -1,5 +1,5 @@
 // Cambiar la version en cada publicacion para que los telefonos descarguen la app nueva.
-const CACHE_NAME = 'joyas-pikete-v6';
+const CACHE_NAME = 'joyas-pikete-v7';
 const ASSETS = [
   './',
   './index.html',
@@ -41,8 +41,11 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   const propio = url.origin === self.location.origin;
   if (!propio && !HOSTS_EXTERNOS.includes(url.hostname)) return;
+  // Los archivos propios se piden sin usar la cache HTTP del navegador (GitHub Pages la deja 10 minutos),
+  // asi los telefonos ven la version nueva apenas se publica.
+  const pedido = propio ? fetch(req.url, { cache: 'no-cache' }) : fetch(req);
   event.respondWith(
-    fetch(req).then((res) => {
+    pedido.then((res) => {
       if (res && res.status === 200 && (res.type === 'basic' || res.type === 'cors')) {
         const clone = res.clone();
         caches.open(CACHE_NAME).then((cache) => cache.put(req, clone));

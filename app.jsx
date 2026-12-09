@@ -951,7 +951,7 @@ const GLOBAL_STYLES = `
 
 .app-shell * { box-sizing: border-box; }
 
-.app-shell.tema-azul {
+.tema-azul {
   --gold: #3B82F6;
   --gold-bright: #7DB3FF;
   --gold-deep: #1E4FB8;
@@ -1721,13 +1721,13 @@ function LoginScreen({ personas, pins, onLogin }) {
       {!seleccion ? (
         <div className="login-lista">
           {personas.map((nombre) => (
-            <button key={nombre} className="login-item" onClick={() => elegir(nombre)}>
+            <button key={nombre} className={`login-item ${AYUDANTES[nombre] ? "tema-azul" : ""}`} onClick={() => elegir(nombre)}>
               {nombre}
             </button>
           ))}
         </div>
       ) : (
-        <div className="login-pin">
+        <div className={`login-pin ${AYUDANTES[seleccion] ? "tema-azul" : ""}`}>
           <p className="login-pin-nombre">{seleccion}</p>
           <input
             className="login-pin-input"
@@ -2321,7 +2321,7 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, clientes
       }
     }
     if (hayMonto && !(parseFloat(montoTotal) >= 0)) return "El monto total de la venta no es válido.";
-    if (esAyudante && !medioPago) return "Indica si el cliente pagó en efectivo o por transferencia.";
+    if (!medioPago) return "Indica si el cliente pagó en efectivo o por transferencia.";
     if (!fecha) return "Selecciona la fecha.";
     if (!pagadoA) return "Selecciona a quién le pagó el cliente.";
     if (!atendio) return "Selecciona quién atendió al cliente.";
@@ -2501,23 +2501,21 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, clientes
           </p>
         )}
 
-        {esAyudante && (
-          <div className="campo">
-            <span>Medio de pago</span>
-            <div className="toggle-grupo">
-              {MEDIOS_PAGO.map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  className={`toggle-btn ${medioPago === m.id ? "activo" : ""}`}
-                  onClick={() => setMedioPago(m.id)}
-                >
-                  {m.icono} {m.label}
-                </button>
-              ))}
-            </div>
+        <div className="campo">
+          <span>Medio de pago</span>
+          <div className="toggle-grupo">
+            {MEDIOS_PAGO.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                className={`toggle-btn ${medioPago === m.id ? "activo" : ""}`}
+                onClick={() => setMedioPago(m.id)}
+              >
+                {m.icono} {m.label}
+              </button>
+            ))}
           </div>
-        )}
+        </div>
 
         <div className="bloque-roles">
           <label className="campo">
