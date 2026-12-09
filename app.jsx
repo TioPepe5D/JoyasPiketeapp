@@ -34,6 +34,12 @@ const VENDEDORES = [
   "StarJoyas",
 ];
 const PERSONAS = [GERENTE, ...VENDEDORES];
+// Ayudantes: entran con su PIN y registran ventas para los clientes de los negocios indicados.
+// Ven precios y costos, pero no las ganancias.
+const AYUDANTES = {
+  Ignacio: [GERENTE, "Joyas BrilliantBlue"],
+};
+const USUARIOS = [...PERSONAS, ...Object.keys(AYUDANTES)];
 
 const PRECIOS_INICIALES = {
   "Cadenas Hombre": 520,
@@ -145,6 +151,7 @@ const TABS_GERENTE = [
   { id: "graficos", label: "Gráficos", icono: TrendingUp },
 ];
 const TABS_VENDEDOR = TABS_GERENTE.filter((t) => t.id !== "graficos");
+const TABS_AYUDANTE = TABS_GERENTE.filter((t) => t.id === "venta" || t.id === "historial");
 const SECCIONES_AJUSTES = [
   { id: "precios", label: "Precios" },
   { id: "costoreal", label: "Costo real" },
@@ -1307,6 +1314,11 @@ const GLOBAL_STYLES = `
 .selector-material-item-texto { flex: 1; display: flex; flex-direction: column; gap: 2px; font-size: 14.5px; }
 .selector-material-item-precio { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .selector-material-check { color: var(--gold); font-weight: 700; font-size: 16px; }
+.selector-negocio { display: flex; flex-direction: column; gap: 10px; margin-bottom: 16px; }
+.negocio-elegido {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px;
+  padding: 10px 14px; border: 1px solid var(--gold); border-radius: var(--radius); background: var(--gold-tint); font-size: 14px;
+}
 .bloque-roles { border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 14px 2px; margin-bottom: 16px; background: rgba(242,185,61,0.04); }
 .bloque-roles .texto-ayuda { margin: -4px 0 12px; }
 .bloque-monto { border: 1px solid var(--gold); border-radius: var(--radius); padding: 14px 14px 2px; margin-bottom: 16px; background: rgba(242,185,61,0.06); }
@@ -1619,7 +1631,7 @@ function StatCard({ label, valor, destacar, sub, delta }) {
   );
 }
 
-function Header({ usuario, esGerente, onLogout, onAjustes, ajustesActivo }) {
+function Header({ usuario, esGerente, esAyudante, onLogout, onAjustes, ajustesActivo }) {
   return (
     <header className="encabezado">
       <div className="marca">
@@ -1629,7 +1641,7 @@ function Header({ usuario, esGerente, onLogout, onAjustes, ajustesActivo }) {
       <div className="usuario-actual">
         <div className="usuario-info">
           <span className="usuario-nombre">{usuario}</span>
-          <span className="usuario-rol">{esGerente ? "Gerente" : "Vendedor"}</span>
+          <span className="usuario-rol">{esGerente ? "Gerente" : esAyudante ? "Ayudante" : "Vendedor"}</span>
         </div>
         {esGerente && (
           <button
@@ -1833,7 +1845,7 @@ function FranjaTicket({ venta, puedeConfirmar, onConfirmar, onQuitar }) {
   );
 }
 
-function VentaFila({ venta, onEditar, onDuplicar, onEliminar, onResumen, comisiones, costosReales, comisionDe, puedeEditar = true, ocultarDia = false, puedeConfirmarTicket = false, onConfirmarTicket, onQuitarTicket }) {
+function VentaFila({ venta, onEditar, onDuplicar, onEliminar, onResumen, comisiones, costosReales, comisionDe, puedeEditar = true, ocultarDia = false, ocultarGanancia = false, puedeConfirmarTicket = false, onConfirmarTicket, onQuitarTicket }) {
   const [confirmar, setConfirmar] = useState(false);
   const items = (venta.items || []).map(normalizarItem);
   const tieneRegalo = items.some((it) => it.esRegalo);
@@ -1901,20 +1913,30 @@ function VentaFila({ venta, onEditar, onDuplicar, onEliminar, onResumen, comisio
           <span className="venta-total">{formatCLP(venta.precioVentaTotal)}</span>
           {gramos > 0 && <span className="venta-total-sub">{formatGramos(gramos)} en total</span>}
         </div>
-        <div className={`venta-ganancia-bloque ${venta.gananciaTotal >= 0 ? "positivo" : "negativo"}`}>
-          <span className="venta-total-label">Ganancia</span>
-          <span className="venta-ganancia">{formatCLP(venta.gananciaTotal)}</span>
-        </div>
+        {ocultarGanancia ? (
+          <div className="venta-ganancia-bloque">
+            <span className="venta-total-label">Costo</span>
+            <span className="venta-ganancia">{formatCLP(venta.costoTotal)}</span>
+          </div>
+        ) : (
+          <div className={`venta-ganancia-bloque ${venta.gananciaTotal >= 0 ? "positivo" : "negativo"}`}>
+            <span className="venta-total-label">Ganancia</span>
+            <span className="venta-ganancia">{formatCLP(venta.gananciaTotal)}</span>
+          </div>
+        )}
       </div>
 
-      <BloqueLiquidacion venta={venta} />
+      {!ocultarGanancia && <BloqueLiquidacion venta={venta} />}
 
       <div className="venta-fila-detalle">
         <span>Costo {formatCLP(venta.costoTotal)}</span>
         <span>{venta.canal === "online" ? "Online" : "Presencial"}</span>
         {venta.ventaPorTotal && <span>Monto total</span>}
-        {comisionVendedor > 0 && <span>Comision {agendo}: {formatCLP(comisionVendedor)}</span>}
-        {comisionAtendidoPor > 0 && <span>Comision {venta.atendidoPor}: {formatCLP(comisionAtendidoPor)}</span>}
+        {!ocultarGanancia && comisionVendedor > 0 && <span>Comision {agendo}: {formatCLP(comisionVendedor)}</span>}
+        {!ocultarGanancia && comisionAtendidoPor > 0 && (
+          <span>Comision {venta.atendidoPor}: {formatCLP(comisionAtendidoPor)}</span>
+        )}
+        {venta.registradoPor && <span>Registró {venta.registradoPor}</span>}
         {tieneRegalo && <span>🎁 Incluye regalo</span>}
       </div>
       {venta.notas && <div className="venta-notas">{venta.notas}</div>}
@@ -2135,15 +2157,20 @@ function ListaPersonas({ personas, valor, onCambio, conVacio }) {
   );
 }
 
-function VentaForm({ mode, data, usuario, esGerente, precios, personas, costosReales, comisiones, embebido = false, onCerrar, onLimpiar, onGuardar }) {
+// clientesDe: solo para ayudantes (ej. Ignacio). Primero elige de que negocio es el cliente y no ve ganancias.
+function VentaForm({ mode, data, usuario, esGerente, precios, personas, clientesDe, costosReales, comisiones, embebido = false, onCerrar, onLimpiar, onGuardar }) {
   const materiales = Object.keys(precios);
+  const esAyudante = !!clientesDe;
+  const ocultarGanancia = esAyudante;
+  const [negocio, setNegocio] = useState(esAyudante ? (data && data.vendedor) || "" : usuario);
+  const personasLista = esAyudante ? clientesDe : personas;
 
   const canalInicial = (data && data.canal) || "presencial";
   const [canal, setCanal] = useState(canalInicial);
   // A quien le pago el cliente / quien atendio / quien agendo (por defecto, quien registra la venta)
-  const [pagadoA, setPagadoA] = useState(data ? data.pagadoA || "" : usuario);
-  const [atendio, setAtendio] = useState((data && (data.atendidoPor || data.vendedor)) || usuario);
-  const [agendo, setAgendo] = useState((data && data.vendedor) || usuario);
+  const [pagadoA, setPagadoA] = useState(data ? data.pagadoA || "" : negocio);
+  const [atendio, setAtendio] = useState((data && (data.atendidoPor || data.vendedor)) || negocio);
+  const [agendo, setAgendo] = useState((data && data.vendedor) || negocio);
   const [cliente, setCliente] = useState((data && data.cliente) || "");
   const [fecha, setFecha] = useState((data && data.fecha) || todayISO());
   const [notas, setNotas] = useState((data && data.notas) || "");
@@ -2158,6 +2185,14 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, costosRe
       : [nuevoItemVacio(materiales, canalInicial === "online" ? "lote" : "por_gramo")]
   );
   const [err, setErr] = useState("");
+
+  function elegirNegocio(nombre) {
+    setNegocio(nombre);
+    setPagadoA(nombre);
+    setAtendio(nombre);
+    setAgendo(nombre);
+    setErr("");
+  }
 
   // Si quien atendio y quien agendo son personas distintas, la ganancia se reparte 50% / 50%.
   const compartida = atendio !== agendo;
@@ -2257,7 +2292,9 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, costosRe
     if (!pagadoA) return "Selecciona a quién le pagó el cliente.";
     if (!atendio) return "Selecciona quién atendió al cliente.";
     if (!agendo) return "Selecciona quién agendó al cliente.";
-    if (!esGerente && usuario !== atendio && usuario !== agendo) {
+    if (esAyudante) {
+      if (!clientesDe.includes(atendio) && !clientesDe.includes(agendo)) return "Elige de quién es el cliente.";
+    } else if (!esGerente && usuario !== atendio && usuario !== agendo) {
       return "Tú debes ser quien atendió o quien agendó al cliente.";
     }
     return "";
@@ -2313,6 +2350,8 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, costosRe
       notas: notas.trim(),
       timestamp: (data && data.timestamp) || new Date().toISOString(),
     };
+    const registradoPor = (data && data.registradoPor) || (esAyudante ? usuario : "");
+    if (registradoPor) venta.registradoPor = registradoPor;
     // El ticket del costo se mantiene al editar solo si no cambio el costo ni quien recibio el pago.
     if (
       mode === "editar" &&
@@ -2362,9 +2401,46 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, costosRe
     </div>
   );
 
+  if (esAyudante && !negocio) {
+    const selector = (
+      <div className={`venta-form ${embebido ? "venta-form--embebido" : ""}`}>
+        {encabezado}
+        <p className="texto-ayuda">¿De quién es el cliente?</p>
+        <div className="selector-negocio">
+          {clientesDe.map((nombre) => (
+            <button key={nombre} type="button" className="login-item" onClick={() => elegirNegocio(nombre)}>
+              {nombre}
+            </button>
+          ))}
+        </div>
+      </div>
+    );
+    if (embebido) return selector;
+    return (
+      <div className="modal-overlay" onClick={onCerrar}>
+        <div className="modal" onClick={(e) => e.stopPropagation()}>
+          {selector}
+        </div>
+      </div>
+    );
+  }
+
   const cuerpo = (
       <div className={`venta-form ${embebido ? "venta-form--embebido" : ""}`}>
         {encabezado}
+
+        {esAyudante && (
+          <div className="negocio-elegido">
+            <span>
+              Cliente de <b>{negocio}</b>
+            </span>
+            {mode !== "editar" && (
+              <button type="button" className="link-btn" onClick={() => setNegocio("")}>
+                Cambiar
+              </button>
+            )}
+          </div>
+        )}
 
         <div className="toggle-grupo">
           <button
@@ -2393,17 +2469,17 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, costosRe
         <div className="bloque-roles">
           <label className="campo">
             <span>A quién le pagó</span>
-            <ListaPersonas personas={personas} valor={pagadoA} onCambio={setPagadoA} conVacio={!pagadoA} />
+            <ListaPersonas personas={personasLista} valor={pagadoA} onCambio={setPagadoA} conVacio={!pagadoA} />
           </label>
           <label className="campo">
             <span>Atendió</span>
-            <ListaPersonas personas={personas} valor={atendio} onCambio={setAtendio} />
+            <ListaPersonas personas={personasLista} valor={atendio} onCambio={setAtendio} />
           </label>
           <label className="campo">
             <span>Agendó</span>
-            <ListaPersonas personas={personas} valor={agendo} onCambio={setAgendo} />
+            <ListaPersonas personas={personasLista} valor={agendo} onCambio={setAgendo} />
           </label>
-          {compartida ? (
+          {ocultarGanancia ? null : compartida ? (
             <p className="texto-ayuda">Atendió y Agendó son distintos: la ganancia se reparte 50% / 50%.</p>
           ) : (
             <p className="texto-ayuda">{atendio} atendió y agendó: se lleva el 100% de la ganancia.</p>
@@ -2575,7 +2651,7 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, costosRe
               <div className="item-venta-ganancia">
                 {it.esRegalo
                   ? `Costo del regalo: ${formatCLP(it.calc.costo)}`
-                  : hayMonto
+                  : hayMonto || ocultarGanancia
                   ? `Costo: ${formatCLP(it.calc.costo)}`
                   : `Ganancia: ${formatCLP(it.calc.ganancia)}`}
               </div>
@@ -2646,7 +2722,7 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, costosRe
           )}
         </div>
 
-        {(costoTotal > 0 || precioVentaTotal > 0) && (
+        {!ocultarGanancia && (costoTotal > 0 || precioVentaTotal > 0) && (
           <BloqueLiquidacion
             liq={calcularLiquidacion({
               vendedor: agendo,
@@ -2669,10 +2745,12 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, costosRe
               <span>Costo</span>
               <strong>{formatCLP(costoTotal)}</strong>
             </div>
-            <div className={gananciaTotal >= 0 ? "positivo" : "negativo"}>
-              <span>Ganancia</span>
-              <strong>{formatCLP(gananciaTotal)}</strong>
-            </div>
+            {!ocultarGanancia && (
+              <div className={gananciaTotal >= 0 ? "positivo" : "negativo"}>
+                <span>Ganancia</span>
+                <strong>{formatCLP(gananciaTotal)}</strong>
+              </div>
+            )}
           </div>
 
           {costoTotal > 0 && precioVentaTotal > 0 && precioVentaTotal < costoTotal && (
@@ -2721,7 +2799,7 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, costosRe
 
 /* ---------- pestana Venta (formulario directo) ---------- */
 
-function TabVenta({ usuario, esGerente, precios, personas, costosReales, comisiones, onGuardar }) {
+function TabVenta({ usuario, esGerente, precios, personas, clientesDe, costosReales, comisiones, onGuardar }) {
   const [clave, setClave] = useState(0);
   const reiniciar = () => setClave((c) => c + 1);
   return (
@@ -2734,6 +2812,7 @@ function TabVenta({ usuario, esGerente, precios, personas, costosReales, comisio
       esGerente={esGerente}
       precios={precios}
       personas={personas}
+      clientesDe={clientesDe}
       costosReales={esGerente ? costosReales : null}
       comisiones={comisiones}
       onLimpiar={reiniciar}
@@ -2833,7 +2912,7 @@ function ordenarVentasDesc(lista) {
   return [...lista].sort((a, b) => b.fecha.localeCompare(a.fecha) || (b.timestamp || "").localeCompare(a.timestamp || ""));
 }
 
-function TabHistorial({ ventas, usuario, esGerente, personas, comisiones, costosReales, onEditar, onDuplicar, onEliminar, onResumen, onConfirmarTickets, onQuitarTicket, onActualizar }) {
+function TabHistorial({ ventas, usuario, esGerente, esAyudante, personas, comisiones, costosReales, onEditar, onDuplicar, onEliminar, onResumen, onConfirmarTickets, onQuitarTicket, onActualizar }) {
   const [periodo, setPeriodo] = useState("mes");
   const [busqueda, setBusqueda] = useState("");
   const [atendioF, setAtendioF] = useState("todos");
@@ -2847,7 +2926,12 @@ function TabHistorial({ ventas, usuario, esGerente, personas, comisiones, costos
   const q = busqueda.trim().toLowerCase();
 
   // El gerente ve todo; un vendedor, solo lo suyo (lo que agendo, atendio o le pagaron a el).
-  const base = esGerente ? ventas : ventas.filter((v) => personaImplicada(v, usuario));
+  // Un ayudante ve solo las ventas que registro el.
+  const base = esGerente
+    ? ventas
+    : esAyudante
+    ? ventas.filter((v) => v.registradoPor === usuario)
+    : ventas.filter((v) => personaImplicada(v, usuario));
   const filtradas = ordenarVentasDesc(
     base
       .filter((v) => inRango(v.fecha, desde, hasta))
@@ -3061,7 +3145,8 @@ function TabHistorial({ ventas, usuario, esGerente, personas, comisiones, costos
                 comisiones={comisiones}
                 comisionDe={esGerente ? undefined : usuario}
                 costosReales={esGerente ? costosReales : undefined}
-                puedeEditar={esGerente || v.vendedor === usuario || v.atendidoPor === usuario}
+                ocultarGanancia={esAyudante}
+                puedeEditar={esGerente || v.vendedor === usuario || v.atendidoPor === usuario || v.registradoPor === usuario}
               />
             ))}
           </div>
@@ -4300,6 +4385,12 @@ function prepararConfig(config) {
     PERSONAS.forEach((nombre) => (pins[nombre] = PIN_INICIAL));
     faltantes.push("pins");
   }
+  const sinPin = USUARIOS.filter((nombre) => pins[nombre] == null);
+  if (sinPin.length) {
+    pins = { ...pins };
+    sinPin.forEach((nombre) => (pins[nombre] = PIN_INICIAL));
+    if (!faltantes.includes("pins")) faltantes.push("pins");
+  }
 
   let comisiones = config.comisiones;
   if (!comisiones) {
@@ -4427,6 +4518,8 @@ function App() {
   }, [usuario]);
 
   const esGerente = usuario === GERENTE;
+  const clientesDe = AYUDANTES[usuario];
+  const esAyudante = !!clientesDe;
   const temaRosado = usuario === "Joyas BrilliantBlue";
 
   // Los cambios se ven al instante. Sin internet quedan pendientes y Firebase los sube al volver la conexion;
@@ -4517,7 +4610,7 @@ function App() {
     setModalLote({ mode: "editar", data: l });
   }
 
-  const tabsActivas = esGerente ? TABS_GERENTE : TABS_VENDEDOR;
+  const tabsActivas = esGerente ? TABS_GERENTE : esAyudante ? TABS_AYUDANTE : TABS_VENDEDOR;
   const enAjustes = esGerente && vista === "ajustes";
   const pendientesCosto = esGerente ? costosPendientes(ventas).cantidad : 0;
 
@@ -4529,13 +4622,14 @@ function App() {
 
       {!loading && loadError && <ErrorScreen msg={loadError} onRetry={() => window.location.reload()} />}
 
-      {!loading && !loadError && !usuario && <LoginScreen personas={PERSONAS} pins={pins} onLogin={setUsuario} />}
+      {!loading && !loadError && !usuario && <LoginScreen personas={USUARIOS} pins={pins} onLogin={setUsuario} />}
 
       {!loading && !loadError && usuario && (
         <>
           <Header
             usuario={usuario}
             esGerente={esGerente}
+            esAyudante={esAyudante}
             onLogout={() => setUsuario(null)}
             onAjustes={() => setVista((v) => (v === "ajustes" ? "venta" : "ajustes"))}
             ajustesActivo={enAjustes}
@@ -4548,6 +4642,7 @@ function App() {
                 esGerente={esGerente}
                 precios={precios}
                 personas={PERSONAS}
+                clientesDe={clientesDe}
                 costosReales={costosReales}
                 comisiones={comisiones}
                 onGuardar={agregarVenta}
@@ -4559,6 +4654,7 @@ function App() {
                 ventas={ventas}
                 usuario={usuario}
                 esGerente={esGerente}
+                esAyudante={esAyudante}
                 personas={PERSONAS}
                 comisiones={comisiones}
                 costosReales={costosReales}
@@ -4582,7 +4678,7 @@ function App() {
                 onToast={setToast}
               />
             )}
-            {vista === "reportes" && !esGerente && (
+            {vista === "reportes" && !esGerente && !esAyudante && (
               <TabReportesVendedor usuario={usuario} ventas={ventas} comisiones={comisiones} />
             )}
 
@@ -4611,7 +4707,7 @@ function App() {
                 )}
                 {seccionAjustes === "equipo" && (
                   <TabEquipo
-                    personas={PERSONAS}
+                    personas={USUARIOS}
                     vendedores={VENDEDORES}
                     pins={pins}
                     comisiones={comisiones}
@@ -4654,6 +4750,7 @@ function App() {
           esGerente={esGerente}
           precios={precios}
           personas={PERSONAS}
+          clientesDe={clientesDe}
           costosReales={esGerente ? costosReales : null}
           comisiones={comisiones}
           onCerrar={() => setModalVenta(null)}
