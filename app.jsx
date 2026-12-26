@@ -2665,10 +2665,13 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, clientes
   const materiales = ordenarCategorias(Object.keys(precios));
   const esAyudante = !!clientesDe;
   const ocultarGanancia = esAyudante;
-  // Vendedores: la ganancia queda tapada mientras registran (el cliente puede estar mirando); se ve al tocarla.
-  const [verGanancia, setVerGanancia] = useState(esGerente);
-  const gananciaTapada = !ocultarGanancia && !verGanancia;
-  const alternarGanancia = () => setVerGanancia((v) => !v);
+  // Vendedores: costo y ganancia quedan tapados mientras registran (el cliente puede estar mirando);
+  // solo la venta queda a la vista. Se ven al tocarlos.
+  const [verMontos, setVerMontos] = useState(esGerente);
+  const costoTapado = !verMontos;
+  const gananciaTapada = !ocultarGanancia && !verMontos;
+  const alternarGanancia = () => setVerMontos((v) => !v);
+  const tapar = (texto) => (costoTapado ? "$ ••••" : texto);
   const [negocio, setNegocio] = useState(esAyudante ? (data && data.vendedor) || "" : usuario);
   const personasLista = esAyudante ? clientesDe : personas;
 
@@ -3267,11 +3270,12 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, clientes
               />
 
               <div className="item-venta-ganancia">
-                {it.esRegalo
-                  ? `Costo del regalo: ${formatCLP(it.calc.costo)}`
-                  : hayMonto || ocultarGanancia
-                  ? `Costo: ${formatCLP(it.calc.costo)}`
-                  : (
+                {it.esRegalo || hayMonto || ocultarGanancia ? (
+                  <button type="button" className="ganancia-toggle" onClick={alternarGanancia}>
+                    {it.esRegalo ? "Costo del regalo" : "Costo"}: {tapar(formatCLP(it.calc.costo))}
+                    {costoTapado ? <Eye size={13} /> : <EyeOff size={13} />}
+                  </button>
+                ) : (
                     <button type="button" className="ganancia-toggle" onClick={alternarGanancia}>
                       Ganancia: {gananciaTapada ? "$ ••••" : formatCLP(it.calc.ganancia)}
                       {gananciaTapada ? <Eye size={13} /> : <EyeOff size={13} />}
@@ -3333,7 +3337,7 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, clientes
                   {x.nombre}
                   {x.cantidad > 1 ? ` x${x.cantidad}` : ""}
                 </span>
-                <b>({formatCLP(x.costo)})</b>
+                <b>({tapar(formatCLP(x.costo))})</b>
               </div>
             ))
           )}
@@ -3387,8 +3391,17 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, clientes
               <strong>{formatCLP(precioVentaTotal)}</strong>
             </div>
             <div>
-              <span>Costo</span>
-              <strong>{formatCLP(costoTotal)}</strong>
+              <button
+                type="button"
+                className={`ganancia-resumen ${costoTapado ? "tapada" : ""}`}
+                onClick={alternarGanancia}
+                aria-label={costoTapado ? "Mostrar costo" : "Ocultar costo"}
+              >
+                <span>
+                  Costo {costoTapado ? <Eye size={12} /> : <EyeOff size={12} />}
+                </span>
+                <strong>{tapar(formatCLP(costoTotal))}</strong>
+              </button>
             </div>
             {!ocultarGanancia && (
               <button
@@ -3407,7 +3420,7 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, clientes
 
           {costoTotal > 0 && precioVentaTotal > 0 && precioVentaTotal < costoTotal && (
             <p className="aviso-venta">
-              Ojo: la venta ({formatCLP(precioVentaTotal)}) es menor que el costo ({formatCLP(costoTotal)}). Revisa que el
+              Ojo: la venta ({formatCLP(precioVentaTotal)}) es menor que el costo{costoTapado ? "" : ` (${formatCLP(costoTotal)})`}. Revisa que el
               monto esté bien escrito.
             </p>
           )}
