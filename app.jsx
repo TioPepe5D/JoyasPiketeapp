@@ -171,6 +171,8 @@ function normalizarItem(item) {
 }
 
 const PIN_INICIAL = "1234";
+// PIN propio de algunas cuentas (reemplaza al inicial si todavia no se cambio).
+const PINS_PROPIOS = { Ignacio: "8383" };
 
 const PERIODOS = [
   { id: "hoy", label: "Hoy" },
@@ -1951,7 +1953,7 @@ function LoginScreen({ personas, pins, onLogin }) {
         <>
           <div className="login-lista">
             {personas.map((nombre) => (
-              <button key={nombre} className={`login-item ${AYUDANTES[nombre] ? "tema-azul" : ""}`} onClick={() => elegir(nombre)}>
+              <button key={nombre} className="login-item" onClick={() => elegir(nombre)}>
                 {nombre}
               </button>
             ))}
@@ -1959,7 +1961,7 @@ function LoginScreen({ personas, pins, onLogin }) {
           <ReglasYMultas />
         </>
       ) : (
-        <div className={`login-pin ${AYUDANTES[seleccion] ? "tema-azul" : ""}`}>
+        <div className="login-pin">
           <p className="login-pin-nombre">{seleccion}</p>
           <input
             className="login-pin-input"
@@ -2588,7 +2590,9 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, clientes
   const canalInicial = (data && data.canal) || "presencial";
   const [canal, setCanal] = useState(canalInicial);
   // A quien le pago el cliente / quien atendio / quien agendo (por defecto, quien registra la venta)
-  const [pagadoA, setPagadoA] = useState(data ? data.pagadoA || "" : negocio);
+  // Joyas BrilliantBlue: la mayoria de sus pagos los recibe Joyas Pikete, asi que parte con Joyas Pikete.
+  const pagadoInicial = usuario === "Joyas BrilliantBlue" ? GERENTE : negocio;
+  const [pagadoA, setPagadoA] = useState(data ? data.pagadoA || "" : pagadoInicial);
   const [atendio, setAtendio] = useState((data && (data.atendidoPor || data.vendedor)) || negocio);
   const [agendo, setAgendo] = useState((data && data.vendedor) || negocio);
   const [cliente, setCliente] = useState((data && data.cliente) || "");
@@ -4936,7 +4940,13 @@ function prepararConfig(config) {
   const sinPin = USUARIOS.filter((nombre) => pins[nombre] == null);
   if (sinPin.length) {
     pins = { ...pins };
-    sinPin.forEach((nombre) => (pins[nombre] = PIN_INICIAL));
+    sinPin.forEach((nombre) => (pins[nombre] = PINS_PROPIOS[nombre] || PIN_INICIAL));
+    if (!faltantes.includes("pins")) faltantes.push("pins");
+  }
+  const conPinInicial = Object.keys(PINS_PROPIOS).filter((nombre) => pins[nombre] === PIN_INICIAL);
+  if (conPinInicial.length) {
+    pins = { ...pins };
+    conPinInicial.forEach((nombre) => (pins[nombre] = PINS_PROPIOS[nombre]));
     if (!faltantes.includes("pins")) faltantes.push("pins");
   }
 
