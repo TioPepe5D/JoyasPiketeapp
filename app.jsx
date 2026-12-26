@@ -5301,7 +5301,15 @@ function DiaPago({ nombre, fecha, ventasDia, pagosDia, usuario, puedePagar, onPa
       // Sin las aprobaciones del gerente, ¿sigue pagado por el vendedor? Entonces se marca pendiente con un "rechazo".
       const sinAprob = estadoPagoDia(total, pagosDia.filter((p) => !p.aprobacion), fecha);
       const marcar = sinAprob.falta === 0;
-      onDesaprobar({ nombre, fecha, total, ids: aprobaciones.map((p) => p.id), marcarPendiente: marcar, ventaIds: ventasDia.map((v) => v.id) });
+      onDesaprobar({
+        nombre,
+        fecha,
+        total,
+        ids: aprobaciones.map((p) => p.id),
+        marcarPendiente: marcar,
+        ventaIds: ventasDia.map((v) => v.id),
+        conTicket: ventasDia.filter((v) => ticketConfirmado(v)).map((v) => v.id),
+      });
     }
   }
   return (
@@ -5437,7 +5445,8 @@ function TabPago({ ventas, pagos, usuario, esGerente, vendedores, onPagar, onApr
         <h2 className="venta-titulo">Pagos de costos</h2>
         <p className="texto-ayuda">
           Costos que cada tienda debe transferirte al final del día (últimos {DIAS_HISTORIAL_PAGOS} días). Toca el estado para
-          elegir "Pago pendiente" o "Pago Aprobado"; al aprobar se confirman solos los tickets de esas ventas.
+          elegir "Pago pendiente" o "Pago Aprobado"; al aprobar se confirman solos los tickets de esas ventas y al dejarlo
+          pendiente vuelven a "Sin ticket".
         </p>
         {filas.length === 0 && <p className="vacio">No hay costos por cobrar en estos días.</p>}
         {filas.map((d) => (
@@ -5766,8 +5775,10 @@ function App() {
     if (sinTicket.length) confirmarTickets(sinTicket);
     setToast(`Pago de ${nombre} aprobado.`);
   }
-  function desaprobarPagoDia({ nombre, fecha, total, ids, marcarPendiente, ventaIds }) {
+  function desaprobarPagoDia({ nombre, fecha, total, ids, marcarPendiente, ventaIds, conTicket = [] }) {
     ids.forEach((id) => avisarSiFalla(dbRef.current.eliminarVenta(id, [])));
+    // Pago pendiente: los tickets de esas ventas vuelven a "Sin ticket".
+    conTicket.forEach((id) => avisarSiFalla(dbRef.current.quitarTicket(id)));
     if (marcarPendiente) {
       const rechazo = {
         id: "~pago_" + uid(),
