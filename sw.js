@@ -1,5 +1,5 @@
 // Cambiar la version en cada publicacion para que los telefonos descarguen la app nueva.
-const CACHE_NAME = 'joyas-pikete-v7';
+const CACHE_NAME = 'joyas-pikete-v8';
 const ASSETS = [
   './',
   './index.html',

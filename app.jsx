@@ -23,6 +23,7 @@ const {
   Download,
   MessageCircle,
   RefreshCw,
+  Camera,
 } = LucideReact;
 
 const GERENTE = "Joyas Pikete";
@@ -171,6 +172,80 @@ const SECCIONES_AJUSTES = [
 
 function uid() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+}
+
+/* ---------- fotos de la pesa ---------- */
+// Cada producto de una venta lleva una foto de la pesa tomada con la camara en el momento.
+// La foto se achica, se le imprime la fecha, hora y quien la tomo, y se guarda aparte (coleccion "fotos")
+// para que el historial no tenga que descargar imagenes.
+const FOTO_OPCIONAL_PARA = [GERENTE, "Joyas BrilliantBlue"];
+function fotoObligatoriaPara(usuario) {
+  return !FOTO_OPCIONAL_PARA.includes(usuario);
+}
+const FOTO_LADO_MAX = 1280;
+const FOTO_MAX_CARACTERES = 700000; // ~500 KB; un documento de Firestore admite hasta 1 MB
+// Si la fecha del archivo y la hora en que se adjunto difieren mas que esto, la foto no se tomo en el momento.
+const FOTO_DESFASE_MAX_MS = 10 * 60 * 1000;
+
+function formatFechaHoraSeg(iso) {
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return "";
+  const dos = (n) => String(n).padStart(2, "0");
+  return `${dos(d.getDate())}-${dos(d.getMonth() + 1)}-${d.getFullYear()} ${dos(d.getHours())}:${dos(d.getMinutes())}:${dos(d.getSeconds())}`;
+}
+
+function fotoDesfasada(foto) {
+  if (!foto || !foto.archivoFecha || !foto.tomadaEn) return false;
+  return Math.abs(new Date(foto.tomadaEn) - new Date(foto.archivoFecha)) > FOTO_DESFASE_MAX_MS;
+}
+
+async function prepararFotoPesa(archivo, usuario) {
+  const tomadaEn = new Date();
+  const url = URL.createObjectURL(archivo);
+  try {
+    const img = await new Promise((ok, fallo) => {
+      const i = new Image();
+      i.onload = () => ok(i);
+      i.onerror = () => fallo(new Error("No se pudo leer la foto. Intenta tomarla de nuevo."));
+      i.src = url;
+    });
+    const escala = Math.min(1, FOTO_LADO_MAX / Math.max(img.naturalWidth, img.naturalHeight));
+    const w = Math.round(img.naturalWidth * escala);
+    const h = Math.round(img.naturalHeight * escala);
+    const lienzo = document.createElement("canvas");
+    lienzo.width = w;
+    lienzo.height = h;
+    const ctx = lienzo.getContext("2d");
+    ctx.drawImage(img, 0, 0, w, h);
+    // Franja con fecha, hora y usuario impresa en la imagen
+    const letra = Math.max(14, Math.round(w / 30));
+    const margen = Math.round(letra * 0.5);
+    ctx.fillStyle = "rgba(0,0,0,0.65)";
+    ctx.fillRect(0, h - letra - margen * 2, w, letra + margen * 2);
+    ctx.fillStyle = "#FFFFFF";
+    ctx.font = `600 ${letra}px -apple-system, BlinkMacSystemFont, sans-serif`;
+    ctx.textBaseline = "middle";
+    ctx.fillText(`${formatFechaHoraSeg(tomadaEn.toISOString())} · ${usuario}`, margen, h - margen - letra / 2);
+    let calidad = 0.7;
+    let dataUrl = lienzo.toDataURL("image/jpeg", calidad);
+    while (dataUrl.length > FOTO_MAX_CARACTERES && calidad > 0.3) {
+      calidad -= 0.1;
+      dataUrl = lienzo.toDataURL("image/jpeg", calidad);
+    }
+    return {
+      id: "foto_" + uid(),
+      dataUrl,
+      tomadaEn: tomadaEn.toISOString(),
+      archivoFecha: archivo.lastModified ? new Date(archivo.lastModified).toISOString() : null,
+      por: usuario,
+    };
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+function fotosDeVenta(venta) {
+  return (venta.items || []).filter((it) => it.foto && it.foto.id).map((it) => it.foto);
 }
 
 function isoDeDate(d) {
@@ -765,6 +840,7 @@ function nuevoItemVacio(materiales, tipo = "por_gramo") {
     esRegalo: false,
     precioVenta: "",
     precioGramoVenta: "",
+    foto: null,
   };
 }
 
@@ -791,6 +867,7 @@ function itemAFormulario(item, materiales) {
     esRegalo: it.esRegalo,
     precioVenta: it.precioVenta != null ? String(it.precioVenta) : "",
     precioGramoVenta: it.precioGramoVenta != null ? String(it.precioGramoVenta) : "",
+    foto: it.foto || null,
   };
 }
 
@@ -1344,6 +1421,19 @@ const GLOBAL_STYLES = `
 .selector-material-item-texto { flex: 1; display: flex; flex-direction: column; gap: 2px; font-size: 14.5px; }
 .selector-material-item-precio { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .selector-material-check { color: var(--gold); font-weight: 700; font-size: 16px; }
+.foto-pesa { margin: 10px 0 4px; }
+.foto-pesa-falta .btn { border-color: var(--red); color: #FFD0CB; }
+.foto-pesa-lista { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius); }
+.foto-pesa-mini { width: 52px; height: 52px; border-radius: 6px; object-fit: cover; flex-shrink: 0; }
+.foto-pesa-mini-vacia { display: inline-flex; align-items: center; justify-content: center; background: var(--surface-2); color: var(--muted); }
+.foto-pesa-info { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.foto-pesa-info b { font-size: 13px; font-weight: 600; }
+.foto-pesa-info small { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.foto-venta { border-top: 1px solid var(--border); padding: 12px 0; }
+.foto-venta-titulo { font-size: 14px; font-weight: 600; margin-bottom: 8px; }
+.foto-venta-img { display: block; width: 100%; border-radius: var(--radius); border: 1px solid var(--border-strong); }
+.foto-venta-hora { display: block; margin-top: 6px; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.foto-venta-sin { font-size: 13px; color: var(--muted); margin: 0; }
 .selector-negocio { display: flex; flex-direction: column; gap: 10px; margin-bottom: 16px; }
 .negocio-elegido {
   display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px;
@@ -1875,7 +1965,7 @@ function FranjaTicket({ venta, puedeConfirmar, onConfirmar, onQuitar }) {
   );
 }
 
-function VentaFila({ venta, onEditar, onDuplicar, onEliminar, onResumen, comisiones, costosReales, comisionDe, puedeEditar = true, ocultarDia = false, ocultarGanancia = false, puedeConfirmarTicket = false, onConfirmarTicket, onQuitarTicket }) {
+function VentaFila({ venta, onEditar, onDuplicar, onEliminar, onResumen, onFotos, comisiones, costosReales, comisionDe, puedeEditar = true, ocultarDia = false, ocultarGanancia = false, puedeConfirmarTicket = false, onConfirmarTicket, onQuitarTicket }) {
   const [confirmar, setConfirmar] = useState(false);
   const items = (venta.items || []).map(normalizarItem);
   const tieneRegalo = items.some((it) => it.esRegalo);
@@ -1996,6 +2086,11 @@ function VentaFila({ venta, onEditar, onDuplicar, onEliminar, onResumen, comisio
         <button className="link-btn" onClick={onResumen}>
           <Send size={13} /> Resumen
         </button>
+        {onFotos && fotosDeVenta(venta).length > 0 && (
+          <button className="link-btn" onClick={onFotos}>
+            <Camera size={13} /> Fotos ({fotosDeVenta(venta).length})
+          </button>
+        )}
         {!puedeEditar ? null : !confirmar ? (
           <button className="link-btn link-peligro" onClick={() => setConfirmar(true)}>
             <Trash2 size={13} /> Eliminar
@@ -2176,6 +2271,138 @@ function InputDinero({ value, onChange, ...resto }) {
   );
 }
 
+function CampoFotoPesa({ foto, dataUrl, obligatoria, usuario, onFoto, onQuitar }) {
+  const ref = useRef(null);
+  const [procesando, setProcesando] = useState(false);
+  const [err, setErr] = useState("");
+
+  async function alElegir(e) {
+    const archivo = e.target.files && e.target.files[0];
+    e.target.value = "";
+    if (!archivo) return;
+    setProcesando(true);
+    setErr("");
+    try {
+      onFoto(await prepararFotoPesa(archivo, usuario));
+    } catch (x) {
+      setErr((x && x.message) || "No se pudo procesar la foto.");
+    }
+    setProcesando(false);
+  }
+  const abrirCamara = () => ref.current && ref.current.click();
+
+  return (
+    <div className={`foto-pesa ${!foto && obligatoria ? "foto-pesa-falta" : ""}`}>
+      {/* capture abre directo la camara del telefono: la foto se toma en el momento, no se elige de la galeria */}
+      <input ref={ref} type="file" accept="image/*" capture="environment" hidden onChange={alElegir} />
+      {foto ? (
+        <div className="foto-pesa-lista">
+          {dataUrl ? (
+            <img src={dataUrl} alt="Foto de la pesa" className="foto-pesa-mini" />
+          ) : (
+            <span className="foto-pesa-mini foto-pesa-mini-vacia">
+              <Camera size={18} />
+            </span>
+          )}
+          <div className="foto-pesa-info">
+            <b>Foto de la pesa</b>
+            <small>{formatFechaHoraSeg(foto.tomadaEn)}</small>
+          </div>
+          <button type="button" className="link-btn" onClick={abrirCamara} disabled={procesando}>
+            {procesando ? "..." : "Cambiar"}
+          </button>
+          {!obligatoria && (
+            <button type="button" className="link-btn link-peligro" onClick={onQuitar}>
+              Quitar
+            </button>
+          )}
+        </div>
+      ) : (
+        <button type="button" className="btn btn-secundario btn-ancho" onClick={abrirCamara} disabled={procesando}>
+          <Camera size={15} />{" "}
+          {procesando ? "Procesando foto..." : `Foto de la pesa (${obligatoria ? "obligatoria" : "opcional"})`}
+        </button>
+      )}
+      {err && <p className="error-texto">{err}</p>}
+    </div>
+  );
+}
+
+function nombreItemVenta(it) {
+  if (it.tipo === "lote") return it.nombreLote ? `Lote ${it.nombreLote}` : "Lote";
+  if (it.tipo === "insumo") return `${it.material}${it.cantidad > 1 ? " x" + it.cantidad : ""}`;
+  return `${it.material} ${formatGramos(it.gramos)}`;
+}
+
+function FotosVentaModal({ venta, leerFoto, onCerrar }) {
+  const items = (venta.items || []).map(normalizarItem);
+  const [imagenes, setImagenes] = useState({});
+
+  useEffect(() => {
+    let vivo = true;
+    items.forEach((it) => {
+      if (!it.foto || !it.foto.id) return;
+      leerFoto(it.foto.id)
+        .then((f) => vivo && setImagenes((prev) => ({ ...prev, [it.foto.id]: f ? f.dataUrl : "error" })))
+        .catch(() => vivo && setImagenes((prev) => ({ ...prev, [it.foto.id]: "error" })));
+    });
+    return () => {
+      vivo = false;
+    };
+  }, [venta.id]);
+
+  return (
+    <div className="modal-overlay" onClick={onCerrar}>
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-header">
+          <h2>Fotos de la pesa</h2>
+          <button className="icon-btn" onClick={onCerrar} aria-label="Cerrar">
+            <X size={17} />
+          </button>
+        </div>
+        <p className="texto-ayuda">
+          {venta.cliente || "Sin nombre"} · venta registrada {formatFechaHoraSeg(venta.timestamp)}
+          {venta.registradoPor ? ` por ${venta.registradoPor}` : ""}
+        </p>
+        {items.map((it, i) => {
+          const img = it.foto && imagenes[it.foto.id];
+          return (
+            <div key={it.id || i} className="foto-venta">
+              <div className="foto-venta-titulo">
+                {it.esRegalo ? "🎁 " : ""}
+                {nombreItemVenta(it)}
+              </div>
+              {!it.foto ? (
+                <p className="foto-venta-sin">Sin foto</p>
+              ) : (
+                <>
+                  {img === "error" ? (
+                    <p className="foto-venta-sin">No se pudo cargar la foto.</p>
+                  ) : img ? (
+                    <img src={img} alt={`Pesa: ${nombreItemVenta(it)}`} className="foto-venta-img" />
+                  ) : (
+                    <p className="foto-venta-sin">Cargando foto...</p>
+                  )}
+                  <small className="foto-venta-hora">
+                    Foto tomada {formatFechaHoraSeg(it.foto.tomadaEn)}
+                    {it.foto.por ? ` por ${it.foto.por}` : ""}
+                  </small>
+                  {fotoDesfasada(it.foto) && (
+                    <p className="aviso-venta">
+                      Ojo: el archivo de la foto es del {formatFechaHoraSeg(it.foto.archivoFecha)}; no parece tomada en el
+                      momento de la venta.
+                    </p>
+                  )}
+                </>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function ListaPersonas({ personas, valor, onCambio, conVacio }) {
   return (
     <select value={valor} onChange={(e) => onCambio(e.target.value)}>
@@ -2217,6 +2444,11 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, clientes
       : [nuevoItemVacio(materiales, canalInicial === "online" ? "lote" : "por_gramo")]
   );
   const [medioPago, setMedioPago] = useState((data && data.medioPago) || "");
+  // Fotos tomadas en este formulario que aun no se suben: id de la foto -> imagen (data URL)
+  const [fotosNuevas, setFotosNuevas] = useState({});
+  const fotoObligatoria = fotoObligatoriaPara(usuario);
+  // Al editar, los productos que ya estaban guardados sin foto (ventas antiguas) no la exigen.
+  const idsGuardados = mode === "editar" && data ? (data.items || []).map((it) => it.id) : [];
   const [err, setErr] = useState("");
 
   function elegirNegocio(nombre) {
@@ -2234,7 +2466,9 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, clientes
 
   function itemSinDatos(it) {
     const sinPesos = !Object.values(it.pesosLote || {}).some((v) => parseFloat(v) > 0);
-    return sinPesos && !it.gramos && !it.insumoNombre && !it.costoInsumo && !it.precioVenta && !it.precioGramoVenta;
+    return (
+      sinPesos && !it.gramos && !it.insumoNombre && !it.costoInsumo && !it.precioVenta && !it.precioGramoVenta && !it.foto
+    );
   }
 
   // Online: el primer producto (si esta vacio) pasa solo a la categoria Lotes.
@@ -2297,7 +2531,17 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, clientes
           costoRealTotal
         );
 
+  function ponerFoto(itemId, f) {
+    setFotosNuevas((prev) => ({ ...prev, [f.id]: f.dataUrl }));
+    setErr("");
+    actualizarItem(itemId, { foto: { id: f.id, tomadaEn: f.tomadaEn, archivoFecha: f.archivoFecha, por: f.por } });
+  }
+
   function validar() {
+    if (fotoObligatoria) {
+      const idx = items.findIndex((it) => !it.foto && !idsGuardados.includes(it.id));
+      if (idx !== -1) return `Falta la foto de la pesa en el producto ${idx + 1}.`;
+    }
     for (const it of items) {
       if (it.tipo === "por_gramo") {
         if (!it.material) return "Selecciona una categoria en cada producto.";
@@ -2348,6 +2592,7 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, clientes
         costo: Math.round(it.calc.costo),
         precioVenta: Math.round(it.calc.precioVenta),
       };
+      if (it.foto) base.foto = it.foto;
       if (it.tipo === "lote") {
         const pesosFinal = {};
         Object.entries(it.pesosLote || {}).forEach(([m, v]) => {
@@ -2397,7 +2642,13 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, clientes
     ) {
       venta.ticketCosto = data.ticketCosto;
     }
-    onGuardar(venta);
+    const fotosFinal = fotosDeVenta(venta);
+    const nuevas = fotosFinal
+      .filter((f) => fotosNuevas[f.id])
+      .map((f) => ({ ...f, dataUrl: fotosNuevas[f.id], ventaId: venta.id }));
+    const idsFinal = fotosFinal.map((f) => f.id);
+    const borrar = mode === "editar" && data ? fotosDeVenta(data).map((f) => f.id).filter((id) => !idsFinal.includes(id)) : [];
+    onGuardar(venta, { nuevas, borrar });
   }
 
   // Resumen automatico: gramos por categoria e insumos de esta venta.
@@ -2699,6 +2950,15 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, clientes
                 </label>
               )}
 
+              <CampoFotoPesa
+                foto={it.foto}
+                dataUrl={it.foto ? fotosNuevas[it.foto.id] : null}
+                obligatoria={fotoObligatoria && !idsGuardados.includes(it.id)}
+                usuario={usuario}
+                onFoto={(f) => ponerFoto(it.id, f)}
+                onQuitar={() => actualizarItem(it.id, { foto: null })}
+              />
+
               <div className="item-venta-ganancia">
                 {it.esRegalo
                   ? `Costo del regalo: ${formatCLP(it.calc.costo)}`
@@ -2867,8 +3127,8 @@ function TabVenta({ usuario, esGerente, precios, personas, clientesDe, costosRea
       costosReales={esGerente ? costosReales : null}
       comisiones={comisiones}
       onLimpiar={reiniciar}
-      onGuardar={(venta) => {
-        onGuardar(venta);
+      onGuardar={(venta, fotos) => {
+        onGuardar(venta, fotos);
         reiniciar();
         if (typeof window !== "undefined" && window.scrollTo) window.scrollTo(0, 0);
       }}
@@ -2965,7 +3225,7 @@ function ordenarVentasDesc(lista) {
   return [...lista].sort((a, b) => b.fecha.localeCompare(a.fecha) || (b.timestamp || "").localeCompare(a.timestamp || ""));
 }
 
-function TabHistorial({ ventas, usuario, esGerente, esAyudante, personas, comisiones, costosReales, onEditar, onDuplicar, onEliminar, onResumen, onConfirmarTickets, onQuitarTicket, onActualizar }) {
+function TabHistorial({ ventas, usuario, esGerente, esAyudante, personas, comisiones, costosReales, onEditar, onDuplicar, onEliminar, onResumen, onFotos, onConfirmarTickets, onQuitarTicket, onActualizar }) {
   const [periodo, setPeriodo] = useState("mes");
   const [busqueda, setBusqueda] = useState("");
   const [atendioF, setAtendioF] = useState("todos");
@@ -3195,6 +3455,7 @@ function TabHistorial({ ventas, usuario, esGerente, esAyudante, personas, comisi
                 onDuplicar={() => onDuplicar(v)}
                 onEliminar={() => onEliminar(v.id)}
                 onResumen={() => onResumen(v)}
+                onFotos={() => onFotos(v)}
                 comisiones={comisiones}
                 comisionDe={esGerente ? undefined : usuario}
                 costosReales={esGerente ? costosReales : undefined}
@@ -4494,6 +4755,7 @@ function App() {
   const [seccionAjustes, setSeccionAjustes] = useState("precios");
   const [modalVenta, setModalVenta] = useState(null);
   const [modalResumen, setModalResumen] = useState(null);
+  const [modalFotos, setModalFotos] = useState(null);
   const [modalLote, setModalLote] = useState(null);
   const [toast, setToast] = useState(null);
   const dbRef = useRef(null);
@@ -4578,23 +4840,30 @@ function App() {
   // Los cambios se ven al instante. Sin internet quedan pendientes y Firebase los sube al volver la conexion;
   // solo se avisa si Firebase los rechaza.
   function avisarSiFalla(promesa) {
-    promesa.catch(() => setToast("No se pudo guardar el cambio."));
+    promesa.catch((e) =>
+      setToast(
+        e && e.code === "permission-denied"
+          ? "No se pudo guardar: Firebase rechazó el cambio (revisa las reglas de Firestore)."
+          : "No se pudo guardar el cambio."
+      )
+    );
   }
   function guardarConfig(clave, valor, setter) {
     setter(valor);
     avisarSiFalla(dbRef.current.guardarConfig(clave, valor));
   }
 
-  function agregarVenta(venta) {
-    avisarSiFalla(dbRef.current.guardarVenta(venta));
+  function agregarVenta(venta, fotos) {
+    avisarSiFalla(dbRef.current.guardarVenta(venta, fotos));
     setToast("Venta guardada.");
   }
-  function actualizarVenta(venta) {
-    avisarSiFalla(dbRef.current.guardarVenta(venta));
+  function actualizarVenta(venta, fotos) {
+    avisarSiFalla(dbRef.current.guardarVenta(venta, fotos));
     setToast("Venta actualizada.");
   }
   function eliminarVenta(id) {
-    avisarSiFalla(dbRef.current.eliminarVenta(id));
+    const v = ventas.find((x) => x.id === id);
+    avisarSiFalla(dbRef.current.eliminarVenta(id, v ? fotosDeVenta(v).map((f) => f.id) : []));
     setToast("Venta eliminada.");
   }
   function confirmarTickets(ids) {
@@ -4649,7 +4918,8 @@ function App() {
       timestamp: undefined,
       ticketCosto: undefined,
       fecha: todayISO(),
-      items: (v.items || []).map((it) => ({ ...it, id: uid() })),
+      // Una venta nueva necesita sus propias fotos de la pesa.
+      items: (v.items || []).map((it) => ({ ...it, id: uid(), foto: undefined })),
     };
     setModalVenta({ mode: "duplicar", data: copia });
   }
@@ -4715,6 +4985,7 @@ function App() {
                 onDuplicar={abrirDuplicar}
                 onEliminar={eliminarVenta}
                 onResumen={abrirResumen}
+                onFotos={setModalFotos}
                 onConfirmarTickets={confirmarTickets}
                 onQuitarTicket={quitarTicket}
                 onActualizar={() => refrescarVentas(true)}
@@ -4807,19 +5078,23 @@ function App() {
           costosReales={esGerente ? costosReales : null}
           comisiones={comisiones}
           onCerrar={() => setModalVenta(null)}
-          onGuardar={(venta) => {
+          onGuardar={(venta, fotos) => {
             if (modalVenta.mode === "editar") {
-              actualizarVenta(venta);
+              actualizarVenta(venta, fotos);
               if (modalVenta.data && modalVenta.data.ticketCosto && !venta.ticketCosto) {
                 setTimeout(() => setToast("Venta actualizada. Se quitó el ticket del costo porque cambió el costo o quién recibió el pago."), 150);
               }
-            } else agregarVenta(venta);
+            } else agregarVenta(venta, fotos);
             setModalVenta(null);
           }}
         />
       )}
 
       {modalResumen && <ResumenClienteModal venta={modalResumen} onCerrar={() => setModalResumen(null)} />}
+
+      {modalFotos && (
+        <FotosVentaModal venta={modalFotos} leerFoto={(id) => dbRef.current.leerFoto(id)} onCerrar={() => setModalFotos(null)} />
+      )}
 
       {modalLote && (
         <LoteModal

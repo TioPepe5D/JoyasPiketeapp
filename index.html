@@ -47,7 +47,7 @@ setTimeout(function () {
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, setDoc,
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, setDoc, getDoc,
          updateDoc, deleteDoc, deleteField, writeBatch, onSnapshot } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
 const cfg = window.FIREBASE_CONFIG;
@@ -73,6 +73,7 @@ if (!cfg || !cfg.apiKey || !cfg.projectId) {
     });
     const limpio = (v) => JSON.parse(JSON.stringify(v));
     const refVenta = (id) => doc(db, 'ventas', id);
+    const refFoto = (id) => doc(db, 'fotos', id);
 
     window.__dbOk({
       // cb(config, desdeCache) con config = { precios, costosReales, pins, comisiones, lotes } (solo las que existan)
@@ -90,8 +91,23 @@ if (!cfg || !cfg.apiKey || !cfg.projectId) {
       },
       guardarConfig: (clave, valor) =>
         setDoc(doc(db, 'config', clave), { json: JSON.stringify(valor), actualizado: new Date().toISOString() }),
-      guardarVenta: (venta) => setDoc(refVenta(venta.id), limpio(venta)),
-      eliminarVenta: (id) => deleteDoc(refVenta(id)),
+      // Las fotos de la pesa van en su propia colección ("fotos"), en el mismo lote que la venta:
+      // o se guarda todo junto, o nada.
+      guardarVenta: (venta, fotos) => {
+        const lote = writeBatch(db);
+        ((fotos && fotos.nuevas) || []).forEach((f) =>
+          lote.set(refFoto(f.id), { ...limpio(f), subida: new Date().toISOString() }));
+        ((fotos && fotos.borrar) || []).forEach((id) => lote.delete(refFoto(id)));
+        lote.set(refVenta(venta.id), limpio(venta));
+        return lote.commit();
+      },
+      eliminarVenta: (id, idsFotos) => {
+        const lote = writeBatch(db);
+        (idsFotos || []).forEach((f) => lote.delete(refFoto(f)));
+        lote.delete(refVenta(id));
+        return lote.commit();
+      },
+      leerFoto: (id) => getDoc(refFoto(id)).then((d) => (d.exists() ? d.data() : null)),
       ponerTickets: (tickets) => {
         const lote = writeBatch(db);
         tickets.forEach((t) => lote.update(refVenta(t.id), { ticketCosto: t.ticketCosto }));
