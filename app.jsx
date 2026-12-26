@@ -1170,9 +1170,18 @@ const GLOBAL_STYLES = `
   width: 100%;
   max-width: 340px;
 }
-.reglas {
-  width: 100%; max-width: 340px; border: 1px solid var(--border-strong); border-radius: var(--radius);
-  background: var(--surface); padding: 14px 16px 6px; font-size: 13px; line-height: 1.5; color: var(--ivory);
+.reglas { width: 100%; max-width: 340px; margin-top: 18px; display: flex; flex-direction: column; gap: 12px; }
+.reglas-botones { display: flex; gap: 10px; }
+.reglas-btn {
+  flex: 1; padding: 11px 12px; border-radius: var(--radius); border: 1px solid var(--border-strong);
+  background: transparent; color: var(--gold-bright); font-family: var(--font-body); font-size: 14px; font-weight: 600; cursor: pointer;
+}
+.reglas-btn.activo { background: var(--gold-tint-2); border-color: var(--gold); }
+.reglas-btn-multas { color: #FFB4AC; border-color: rgba(224,100,90,0.45); }
+.reglas-btn-multas.activo { background: rgba(224,100,90,0.14); border-color: var(--red); }
+.reglas-texto {
+  border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface);
+  padding: 14px 16px 2px; font-size: 13px; line-height: 1.5; color: var(--ivory);
 }
 .reglas h3 { font-family: var(--font-display); font-size: 15px; font-weight: 600; color: var(--gold-bright); margin: 0 0 8px; }
 .reglas ol { margin: 0 0 14px; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
@@ -1871,20 +1880,42 @@ const MULTAS = [
 ];
 
 function ReglasYMultas() {
+  const [abierto, setAbierto] = useState(null); // "reglas" | "multas" | null
+  const alternar = (cual) => setAbierto((a) => (a === cual ? null : cual));
   return (
     <div className="reglas">
-      <h3>Reglas</h3>
-      <ol>
-        {REGLAS.map((r) => (
-          <li key={r}>{r}</li>
-        ))}
-      </ol>
-      <h3>Multas por mal ingreso</h3>
-      <ol className="reglas-multas">
-        {MULTAS.map((m) => (
-          <li key={m}>{m}</li>
-        ))}
-      </ol>
+      <div className="reglas-botones">
+        <button type="button" className={`reglas-btn ${abierto === "reglas" ? "activo" : ""}`} onClick={() => alternar("reglas")}>
+          Reglas
+        </button>
+        <button
+          type="button"
+          className={`reglas-btn reglas-btn-multas ${abierto === "multas" ? "activo" : ""}`}
+          onClick={() => alternar("multas")}
+        >
+          Multas
+        </button>
+      </div>
+      {abierto === "reglas" && (
+        <div className="reglas-texto">
+          <h3>Reglas</h3>
+          <ol>
+            {REGLAS.map((r) => (
+              <li key={r}>{r}</li>
+            ))}
+          </ol>
+        </div>
+      )}
+      {abierto === "multas" && (
+        <div className="reglas-texto">
+          <h3>Multas por mal ingreso</h3>
+          <ol className="reglas-multas">
+            {MULTAS.map((m) => (
+              <li key={m}>{m}</li>
+            ))}
+          </ol>
+        </div>
+      )}
     </div>
   );
 }
@@ -2383,7 +2414,7 @@ function InputDinero({ value, onChange, ...resto }) {
   );
 }
 
-// bloqueada: foto ya enviada que solo el gerente puede cambiar o quitar.
+// bloqueada: una foto tomada no se puede repetir ni quitar (solo el gerente puede).
 function CampoFotoPesa({ etiqueta = "Foto gramaje", foto, dataUrl, obligatoria, bloqueada, usuario, onFoto, onQuitar }) {
   const ref = useRef(null);
   const [procesando, setProcesando] = useState(false);
@@ -2422,8 +2453,8 @@ function CampoFotoPesa({ etiqueta = "Foto gramaje", foto, dataUrl, obligatoria, 
             <small>{formatFechaHoraSeg(foto.tomadaEn)}</small>
           </div>
           {bloqueada ? (
-            <span className="foto-pesa-bloqueada" title="Solo el gerente puede cambiar una foto enviada">
-              <Lock size={13} /> Enviada
+            <span className="foto-pesa-bloqueada" title="Una foto tomada no se puede repetir">
+              <Lock size={13} /> Lista
             </span>
           ) : (
             <button type="button" className="link-btn" onClick={abrirCamara} disabled={procesando}>
@@ -2579,6 +2610,18 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, clientes
   // Fotos tomadas en este formulario que aun no se suben: id de la foto -> imagen (data URL)
   const [fotosNuevas, setFotosNuevas] = useState({});
   const [fotoPedido, setFotoPedido] = useState((data && data.fotoPedido) || null);
+  // Una foto tomada no se puede repetir: si un vendedor quita el producto antes de guardar, la foto igual
+  // se guarda (en fotosAnteriores) para que el gerente la vea.
+  const [descartadas, setDescartadas] = useState([]);
+  function descartarFoto(foto, de) {
+    if (esGerente || !foto || !fotosNuevas[foto.id]) return;
+    setDescartadas((prev) => [...prev, { ...foto, de, quitadaEn: new Date().toISOString(), quitadaPor: usuario }]);
+  }
+  function descripcionItemForm(it) {
+    if (it.tipo === "lote") return it.nombreLote ? `Lote ${it.nombreLote}` : "Lote";
+    if (it.tipo === "insumo") return it.insumoNombre || "Insumo";
+    return `${it.material}${it.gramos ? ` ${String(it.gramos).replace(".", ",")} g` : ""}`;
+  }
   const fotoObligatoria = fotoObligatoriaPara(usuario);
   // Al editar, los productos que ya estaban guardados sin foto (ventas antiguas) no la exigen.
   const idsGuardados = mode === "editar" && data ? (data.items || []).map((it) => it.id) : [];
@@ -2634,7 +2677,10 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, clientes
     setItems((prev) => [...prev, nuevoItemVacio(materiales, canal === "online" ? "insumo" : "por_gramo")]);
   }
   function quitarItem(id) {
-    setItems((prev) => (prev.length > 1 ? prev.filter((it) => it.id !== id) : prev));
+    if (items.length <= 1) return;
+    const it = items.find((x) => x.id === id);
+    if (it && it.foto) descartarFoto(it.foto, `Foto gramaje · ${descripcionItemForm(it)}`);
+    setItems((prev) => prev.filter((x) => x.id !== id));
   }
 
   const itemsCalculados = items.map((it) => {
@@ -2789,6 +2835,7 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, clientes
     // Las fotos ya enviadas no se pierden al editar: si se cambian o se quita su producto, pasan a
     // "fotosAnteriores". Solo el gerente las borra de verdad.
     if (mode === "editar" && data && data.fotosAnteriores) venta.fotosAnteriores = data.fotosAnteriores;
+    if (descartadas.length) venta.fotosAnteriores = [...(venta.fotosAnteriores || []), ...descartadas];
     const idsActuales = fotosDeVenta(venta).map((f) => f.id);
     const sacadas = mode === "editar" && data ? fotosDeVenta(data).filter((f) => !idsActuales.includes(f.id)) : [];
     let borrar = [];
@@ -3124,7 +3171,7 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, clientes
                 foto={it.foto}
                 dataUrl={it.foto ? fotosNuevas[it.foto.id] : null}
                 obligatoria={fotoObligatoria && !idsGuardados.includes(it.id)}
-                bloqueada={!esGerente && !!it.foto && !fotosNuevas[it.foto.id]}
+                bloqueada={!esGerente && !!it.foto}
                 usuario={usuario}
                 onFoto={(f) => ponerFoto(it.id, f)}
                 onQuitar={() => actualizarItem(it.id, { foto: null })}
@@ -3224,7 +3271,7 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, clientes
             foto={fotoPedido}
             dataUrl={fotoPedido ? fotosNuevas[fotoPedido.id] : null}
             obligatoria={fotoObligatoria && mode !== "editar"}
-            bloqueada={!esGerente && !!fotoPedido && !fotosNuevas[fotoPedido.id]}
+            bloqueada={!esGerente && !!fotoPedido}
             usuario={usuario}
             onFoto={ponerFotoPedido}
             onQuitar={() => setFotoPedido(null)}
