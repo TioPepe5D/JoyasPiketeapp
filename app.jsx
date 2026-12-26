@@ -1225,6 +1225,20 @@ const GLOBAL_STYLES = `
 }
 .pago-estado-btn { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 3px; background: transparent; border: none; padding: 0; cursor: pointer; }
 .pago-sin-ticket { font-size: 11px; color: var(--muted); }
+.pago-estado-fila { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
+.pago-menu { margin: 0 14px 12px; display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--ink); }
+.pago-menu-titulo { font-size: 12px; color: var(--muted); }
+.pago-menu-op {
+  display: flex; align-items: center; gap: 8px; padding: 11px 12px; border-radius: var(--radius); border: 1px solid var(--border);
+  background: var(--surface); color: var(--ivory); font-family: var(--font-body); font-size: 14px; font-weight: 600; cursor: pointer; text-align: left;
+}
+.pago-menu-op small { font-weight: 400; color: var(--muted); }
+.pago-menu-op:disabled { opacity: 0.45; cursor: default; }
+.op-pendiente.actual { border-color: var(--red); background: rgba(224,100,90,0.14); }
+.op-aprobado.actual { border-color: var(--green); background: rgba(111,207,151,0.14); }
+.pago-punto { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+.punto-rojo { background: var(--red); }
+.punto-verde { background: var(--green); }
 .pago-ventas { border-top: 1px solid var(--border); padding-top: 8px; }
 .pago-venta { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
 .pago-venta-hora { color: var(--muted); font-variant-numeric: tabular-nums; width: 42px; flex-shrink: 0; }
@@ -5253,20 +5267,25 @@ function ResumenPagoModal({ texto, onCerrar }) {
   );
 }
 
-function DiaPago({ nombre, fecha, ventasDia, pagosDia, usuario, puedePagar, onPagar, onAprobar, onVerFoto, abiertoInicial }) {
+function DiaPago({ nombre, fecha, ventasDia, pagosDia, usuario, puedePagar, onPagar, onAprobar, onDesaprobar, onVerFoto, abiertoInicial }) {
+  const [menuEstado, setMenuEstado] = useState(false);
   const [abierto, setAbierto] = useState(abiertoInicial);
   const [verResumen, setVerResumen] = useState(false);
   const total = ventasDia.reduce((a, v) => a + Math.round(v.costoTotal || 0), 0);
   const estado = estadoPagoDia(total, pagosDia, fecha);
   const sinTicket = ventasDia.filter((v) => !ticketConfirmado(v));
-  // El gerente aprueba tocando el estado: queda "Pago Aprobado" y se confirman los tickets de esas ventas.
-  const puedeAprobar = !!onAprobar && total > 0 && (!pagosDia.some((p) => p.aprobacion) || sinTicket.length > 0);
-  function aprobar() {
-    const msg =
-      `¿Aprobar el pago de ${nombre} del ${formatFechaCorta(fecha)} (${formatCLP(total)})?` +
-      (sinTicket.length ? ` Se confirmarán los tickets de ${sinTicket.length} ${sinTicket.length === 1 ? "venta" : "ventas"}.` : "");
-    if (typeof window !== "undefined" && window.confirm && !window.confirm(msg)) return;
-    onAprobar({ nombre, fecha, total, ventaIds: ventasDia.map((v) => v.id), sinTicket: sinTicket.map((v) => v.id), yaAprobado: pagosDia.some((p) => p.aprobacion) });
+  // El gerente toca el estado y elige: "Pendiente de pago" o "Pago Aprobado" (este confirma los tickets de esas ventas).
+  const aprobaciones = pagosDia.filter((p) => p.aprobacion);
+  const puedeElegir = !!onAprobar && total > 0;
+  const aprobadoPorGerente = aprobaciones.length > 0;
+  function elegir(opcion) {
+    setMenuEstado(false);
+    if (opcion === "aprobado") {
+      if (aprobadoPorGerente && sinTicket.length === 0) return;
+      onAprobar({ nombre, fecha, total, ventaIds: ventasDia.map((v) => v.id), sinTicket: sinTicket.map((v) => v.id), yaAprobado: aprobadoPorGerente });
+    } else if (aprobadoPorGerente && onDesaprobar) {
+      onDesaprobar({ nombre, ids: aprobaciones.map((p) => p.id) });
+    }
   }
   return (
     <section className="dia-pago">
@@ -5274,15 +5293,39 @@ function DiaPago({ nombre, fecha, ventasDia, pagosDia, usuario, puedePagar, onPa
         <button type="button" className="dia-pago-abrir" onClick={() => setAbierto((a) => !a)}>
           <b>{etiquetaDia(fecha)}</b> <small>{formatFechaCorta(fecha)}</small>
         </button>
-        {puedeAprobar ? (
-          <button type="button" className="pago-estado-btn" onClick={aprobar} title="Tocar para aprobar el pago">
-            <EtiquetaPago estado={estado} />
+        {puedeElegir ? (
+          <button type="button" className="pago-estado-btn" onClick={() => setMenuEstado((m) => !m)} title="Cambiar estado del pago">
+            <span className="pago-estado-fila">
+              <EtiquetaPago estado={estado} />
+              <ChevronDown size={14} />
+            </span>
             {estado.codigo === "aprobado" && sinTicket.length > 0 && <small className="pago-sin-ticket">{sinTicket.length} sin ticket</small>}
           </button>
         ) : (
           <EtiquetaPago estado={estado} />
         )}
       </div>
+      {puedeElegir && menuEstado && (
+        <div className="pago-menu">
+          <span className="pago-menu-titulo">Estado del pago</span>
+          <button
+            type="button"
+            className={`pago-menu-op op-pendiente ${estado.codigo !== "aprobado" ? "actual" : ""}`}
+            onClick={() => elegir("pendiente")}
+            disabled={estado.codigo === "aprobado" && !aprobadoPorGerente}
+          >
+            <span className="pago-punto punto-rojo" /> Pendiente de pago
+          </button>
+          <button
+            type="button"
+            className={`pago-menu-op op-aprobado ${estado.codigo === "aprobado" ? "actual" : ""}`}
+            onClick={() => elegir("aprobado")}
+          >
+            <span className="pago-punto punto-verde" /> Pago Aprobado
+            {sinTicket.length > 0 && <small> · confirma {sinTicket.length} {sinTicket.length === 1 ? "ticket" : "tickets"}</small>}
+          </button>
+        </div>
+      )}
       {abierto && (
         <>
           {ventasDia.length === 0 ? (
@@ -5355,7 +5398,7 @@ function DiaPago({ nombre, fecha, ventasDia, pagosDia, usuario, puedePagar, onPa
   );
 }
 
-function TabPago({ ventas, pagos, usuario, esGerente, vendedores, onPagar, onAprobar, leerFoto }) {
+function TabPago({ ventas, pagos, usuario, esGerente, vendedores, onPagar, onAprobar, onDesaprobar, leerFoto }) {
   const [fotoVer, setFotoVer] = useState(null);
   const hoy = todayISO();
   const desde = sumarDiasISO(hoy, -(DIAS_HISTORIAL_PAGOS - 1));
@@ -5378,7 +5421,7 @@ function TabPago({ ventas, pagos, usuario, esGerente, vendedores, onPagar, onApr
         <h2 className="venta-titulo">Pagos de costos</h2>
         <p className="texto-ayuda">
           Costos que cada tienda debe transferirte al final del día (últimos {DIAS_HISTORIAL_PAGOS} días). Toca el estado para
-          aprobar el pago: se confirman solos los tickets de esas ventas.
+          elegir "Pendiente de pago" o "Pago Aprobado"; al aprobar se confirman solos los tickets de esas ventas.
         </p>
         {filas.length === 0 && <p className="vacio">No hay costos por cobrar en estos días.</p>}
         {filas.map((d) => (
@@ -5399,6 +5442,7 @@ function TabPago({ ventas, pagos, usuario, esGerente, vendedores, onPagar, onApr
                   usuario={usuario}
                   puedePagar={false}
                   onAprobar={onAprobar}
+                  onDesaprobar={onDesaprobar}
                   onVerFoto={verFoto}
                   abiertoInicial={false}
                 />
@@ -5705,6 +5749,10 @@ function App() {
     if (sinTicket.length) confirmarTickets(sinTicket);
     setToast(`Pago de ${nombre} aprobado.`);
   }
+  function desaprobarPagoDia({ nombre, ids }) {
+    ids.forEach((id) => avisarSiFalla(dbRef.current.eliminarVenta(id, [])));
+    setToast(`Pago de ${nombre} vuelve a pendiente.`);
+  }
   function registrarPago(pago, foto) {
     avisarSiFalla(dbRef.current.guardarPago(pago, foto));
     setToast("Pago registrado.");
@@ -5866,6 +5914,7 @@ function App() {
                 vendedores={VENDEDORES}
                 onPagar={registrarPago}
                 onAprobar={esGerente ? aprobarPagoDia : undefined}
+                onDesaprobar={esGerente ? desaprobarPagoDia : undefined}
                 leerFoto={(id) => dbRef.current.leerFoto(id)}
               />
             )}
