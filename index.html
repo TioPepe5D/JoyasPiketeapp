@@ -112,6 +112,17 @@ if (!cfg || !cfg.apiKey || !cfg.projectId) {
         return lote.commit();
       },
       leerFoto: (id) => getDoc(refFoto(id)).then((d) => (d.exists() ? d.data() : null)),
+      // Pagos de costos del dia: viven en "ventas" con id "~pago_..." (fuera de la consulta de ventas).
+      escucharPagos(cb, alFallar) {
+        const q = query(collection(db, 'ventas'), where(documentId(), '>=', '~pago_'), where(documentId(), '<', '~pago`'));
+        return onSnapshot(q, (snap) => cb(snap.docs.map((d) => d.data())), alFallar);
+      },
+      guardarPago: (pago, foto) => {
+        const lote = writeBatch(db);
+        lote.set(refFoto(foto.id), { ...limpio(foto), subida: new Date().toISOString() });
+        lote.set(doc(db, 'ventas', pago.id), limpio(pago));
+        return lote.commit();
+      },
       ponerTickets: (tickets) => {
         const lote = writeBatch(db);
         tickets.forEach((t) => lote.update(refVenta(t.id), { ticketCosto: t.ticketCosto }));

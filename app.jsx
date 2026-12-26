@@ -24,6 +24,7 @@ const {
   MessageCircle,
   RefreshCw,
   Camera,
+  Wallet,
 } = LucideReact;
 
 const GERENTE = "Joyas Pikete";
@@ -195,6 +196,7 @@ const TABS_GERENTE = [
   { id: "historial", label: "Historial", icono: History },
   { id: "reportes", label: "Reportes", icono: BarChart3 },
   { id: "graficos", label: "Gráficos", icono: TrendingUp },
+  { id: "pago", label: "Pago", icono: Wallet },
 ];
 const TABS_VENDEDOR = TABS_GERENTE.filter((t) => t.id !== "graficos");
 const TABS_AYUDANTE = TABS_GERENTE.filter((t) => t.id === "venta" || t.id === "historial");
@@ -1172,6 +1174,42 @@ const GLOBAL_STYLES = `
   width: 100%;
   max-width: 340px;
 }
+.dia-pago { border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface); margin-bottom: 12px; overflow: hidden; }
+.dia-pago-cabeza {
+  width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px;
+  background: transparent; border: none; color: var(--ivory); font-family: var(--font-body); font-size: 14px; cursor: pointer; text-align: left;
+}
+.dia-pago-cabeza small { color: var(--muted); font-size: 12px; margin-left: 4px; }
+.dia-pago > .vacio, .dia-pago > .pago-ventas, .dia-pago > .pago-hecho, .dia-pago > .form-pago { margin: 0 14px 12px; }
+.pago-estado { font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 999px; white-space: nowrap; }
+.pago-ok { color: #0B0B0D; background: var(--green, #4ADE80); }
+.pago-tarde { color: #fff; background: var(--red); }
+.pago-pendiente { color: var(--gold-bright); background: var(--gold-tint-2); border: 1px solid var(--gold); }
+.pago-ventas { border-top: 1px solid var(--border); padding-top: 8px; }
+.pago-venta { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+.pago-venta-hora { color: var(--muted); font-variant-numeric: tabular-nums; width: 42px; flex-shrink: 0; }
+.pago-venta-detalle { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.pago-venta-detalle small { color: var(--muted); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pago-venta-monto { font-variant-numeric: tabular-nums; }
+.pago-venta-total { border-bottom: none; justify-content: space-between; font-size: 14px; }
+.pago-hecho { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12.5px; color: var(--muted); }
+.form-pago { border-top: 1px solid var(--border); padding-top: 12px; display: flex; flex-direction: column; gap: 10px; }
+.pago-total { display: flex; justify-content: space-between; align-items: baseline; }
+.pago-total span { color: var(--muted); font-size: 13px; }
+.pago-total b { font-size: 22px; font-variant-numeric: tabular-nums; }
+.form-pago-titulo { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+.cuentas-pago { display: flex; gap: 10px; }
+.cuenta-pago {
+  flex: 1; display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 12px; border-radius: var(--radius);
+  border: 2px solid transparent; color: #fff; font-family: var(--font-body); font-size: 11.5px; line-height: 1.35; cursor: pointer; opacity: 0.85;
+}
+.cuenta-pago b { font-size: 16px; margin-bottom: 4px; }
+.cuenta-santander { background: #C8102E; }
+.cuenta-global { background: #1E5BD8; }
+.cuenta-pago.activo { opacity: 1; border-color: #fff; box-shadow: 0 0 0 3px rgba(255,255,255,0.25); }
+.pago-tienda { margin-bottom: 4px; }
+.pago-tienda-nombre { font-size: 13px; font-weight: 600; margin: 8px 0 6px; }
+.pago-subtitulo-tarde { color: #FFB4AC; }
 .reglas { width: 100%; max-width: 340px; margin-top: 18px; display: flex; flex-direction: column; gap: 12px; }
 .reglas-botones { display: flex; gap: 10px; }
 .reglas-btn {
@@ -1874,6 +1912,7 @@ const REGLAS = [
   "Todas las ventas registran automáticamente la fecha y la hora, también en el sector de pesaje.",
   "Se deben transferir todos los costos al final del día.",
   "Todas las ventas se chequearán con cámara al final del día para confirmar que no haya errores.",
+  "Cualquier error generado por la app se debe avisar en ese mismo instante, antes de registrar la venta.",
 ];
 const MULTAS = [
   "Primer error: $50.000 y anulación de las ventas del día.",
@@ -2417,7 +2456,8 @@ function InputDinero({ value, onChange, ...resto }) {
 }
 
 // bloqueada: una foto tomada no se puede repetir ni quitar (solo el gerente puede).
-function CampoFotoPesa({ etiqueta = "Foto gramaje", foto, dataUrl, obligatoria, bloqueada, usuario, onFoto, onQuitar }) {
+// soloCamara: abre directo la camara (fotos de la venta). El comprobante de transferencia se elige de la galeria.
+function CampoFotoPesa({ etiqueta = "Foto gramaje", foto, dataUrl, obligatoria, bloqueada, soloCamara = true, usuario, onFoto, onQuitar }) {
   const ref = useRef(null);
   const [procesando, setProcesando] = useState(false);
   const [err, setErr] = useState("");
@@ -2440,7 +2480,14 @@ function CampoFotoPesa({ etiqueta = "Foto gramaje", foto, dataUrl, obligatoria, 
   return (
     <div className={`foto-pesa ${!foto && obligatoria ? "foto-pesa-falta" : ""}`}>
       {/* capture abre directo la camara del telefono: la foto se toma en el momento, no se elige de la galeria */}
-      <input ref={ref} type="file" accept="image/*" capture="environment" hidden onChange={alElegir} />
+      <input
+        ref={ref}
+        type="file"
+        accept="image/*"
+        capture={soloCamara ? "environment" : undefined}
+        hidden
+        onChange={alElegir}
+      />
       {foto ? (
         <div className="foto-pesa-lista">
           {dataUrl ? (
@@ -4893,6 +4940,341 @@ function TabEquipo({ personas, vendedores, pins, comisiones, onGuardarPins, onGu
   );
 }
 
+/* ---------- pago de costos del dia ---------- */
+// Al final del dia cada vendedor transfiere a Joyas Pikete el costo de las ventas en que el cliente le pago a el.
+// El pago se registra con la cuenta usada y la foto del comprobante; si se paga el mismo dia queda "Pago Aprobado",
+// si se paga despues, "Pago atrasado".
+const CUENTAS_PAGO = [
+  {
+    id: "santander",
+    nombre: "Santander",
+    titular: "Nicolás Vargas",
+    rut: "20.107.552-1",
+    banco: "Banco Santander",
+    tipo: "Cuenta Corriente",
+    numero: "75919573",
+  },
+  {
+    id: "global",
+    nombre: "Global",
+    titular: "Nicolás Vargas",
+    rut: "20.107.552-1",
+    banco: "Global66",
+    tipo: "Cuenta Vista",
+    numero: "10033779",
+  },
+];
+const DIAS_HISTORIAL_PAGOS = 14;
+// La seccion Pago parte este dia: las ventas anteriores siguen con la confirmacion de costos del historial.
+const INICIO_PAGOS = "2026-12-26";
+
+function ventasCostoDelDia(ventas, nombre, fecha) {
+  if (fecha < INICIO_PAGOS) return [];
+  return ventas.filter((v) => v.fecha === fecha && v.pagadoA === nombre && requiereTicketCosto(v));
+}
+
+function estadoPagoDia(total, pagosDia, fecha) {
+  const pagado = pagosDia.reduce((a, p) => a + (p.monto || 0), 0);
+  const falta = Math.max(0, total - pagado);
+  if (total <= 0) return { codigo: "sin", pagado, falta: 0 };
+  if (falta > 0) return { codigo: fecha < todayISO() ? "atrasado-pendiente" : "pendiente", pagado, falta };
+  const tarde = pagosDia.some((p) => isoDeDate(new Date(p.pagadoEn)) > fecha);
+  return { codigo: tarde ? "atrasado" : "aprobado", pagado, falta: 0 };
+}
+
+function EtiquetaPago({ estado }) {
+  if (estado.codigo === "aprobado") return <span className="pago-estado pago-ok">Pago Aprobado</span>;
+  if (estado.codigo === "atrasado") return <span className="pago-estado pago-tarde">Pago atrasado</span>;
+  if (estado.codigo === "atrasado-pendiente")
+    return <span className="pago-estado pago-tarde">Pago atrasado · falta {formatCLP(estado.falta)}</span>;
+  if (estado.codigo === "pendiente") return <span className="pago-estado pago-pendiente">Pendiente de pago</span>;
+  return null;
+}
+
+function FotoSimpleModal({ titulo, foto, leerFoto, onCerrar }) {
+  const [img, setImg] = useState(null);
+  useEffect(() => {
+    let vivo = true;
+    leerFoto(foto.id)
+      .then((f) => vivo && setImg(f ? f.dataUrl : "error"))
+      .catch(() => vivo && setImg("error"));
+    return () => {
+      vivo = false;
+    };
+  }, [foto.id]);
+  return (
+    <div className="modal-overlay" onClick={onCerrar}>
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-header">
+          <h2>{titulo}</h2>
+          <button className="icon-btn" onClick={onCerrar} aria-label="Cerrar">
+            <X size={17} />
+          </button>
+        </div>
+        {img === "error" ? (
+          <p className="foto-venta-sin">No se pudo cargar la foto.</p>
+        ) : img ? (
+          <img src={img} alt={titulo} className="foto-venta-img" />
+        ) : (
+          <p className="foto-venta-sin">Cargando foto...</p>
+        )}
+        <small className="foto-venta-hora">
+          Subida {formatFechaHoraSeg(foto.tomadaEn)}
+          {foto.por ? ` por ${foto.por}` : ""}
+        </small>
+      </div>
+    </div>
+  );
+}
+
+function FormPago({ monto, fecha, usuario, ventaIds, onPagar }) {
+  const [cuenta, setCuenta] = useState("");
+  const [foto, setFoto] = useState(null);
+  const [err, setErr] = useState("");
+  const [copiado, setCopiado] = useState("");
+
+  async function copiar(c) {
+    try {
+      await navigator.clipboard.writeText(c.numero);
+      setCopiado(c.id);
+      setTimeout(() => setCopiado(""), 1500);
+    } catch (e) {}
+  }
+
+  function registrar() {
+    if (!cuenta) return setErr("Elige la cuenta a la que transferiste.");
+    if (!foto) return setErr("Adjunta la foto de la transferencia realizada.");
+    const pago = {
+      id: "~pago_" + uid(),
+      tipo: "pago",
+      vendedor: usuario,
+      fecha,
+      monto,
+      cuenta,
+      ventaIds,
+      pagadoEn: new Date().toISOString(),
+      foto: { id: foto.id, tomadaEn: foto.tomadaEn, archivoFecha: foto.archivoFecha, por: foto.por },
+    };
+    onPagar(pago, { ...foto, ventaId: pago.id, fecha });
+  }
+
+  return (
+    <div className="form-pago">
+      <div className="pago-total">
+        <span>Total a pagar</span>
+        <b>{formatCLP(monto)}</b>
+      </div>
+      <p className="form-pago-titulo">¿A qué cuenta transferiste?</p>
+      <div className="cuentas-pago">
+        {CUENTAS_PAGO.map((c) => (
+          <button
+            key={c.id}
+            type="button"
+            className={`cuenta-pago cuenta-${c.id} ${cuenta === c.id ? "activo" : ""}`}
+            onClick={() => {
+              setCuenta(c.id);
+              setErr("");
+            }}
+          >
+            <b>{c.nombre}</b>
+            <span>{c.titular}</span>
+            <span>{c.rut}</span>
+            <span>{c.banco}</span>
+            <span>
+              {c.tipo} · {c.numero}
+            </span>
+          </button>
+        ))}
+      </div>
+      {cuenta && (
+        <button type="button" className="link-btn" onClick={() => copiar(CUENTAS_PAGO.find((c) => c.id === cuenta))}>
+          <Copy size={13} /> {copiado === cuenta ? "Número copiado" : "Copiar número de cuenta"}
+        </button>
+      )}
+      <CampoFotoPesa
+        etiqueta="Foto de la transferencia"
+        foto={foto}
+        dataUrl={foto ? foto.dataUrl : null}
+        obligatoria
+        soloCamara={false}
+        usuario={usuario}
+        onFoto={(f) => {
+          setFoto(f);
+          setErr("");
+        }}
+        onQuitar={() => setFoto(null)}
+      />
+      {err && <p className="error-texto">{err}</p>}
+      <button type="button" className="btn btn-primario btn-ancho" onClick={registrar}>
+        Registrar pago de {formatCLP(monto)}
+      </button>
+    </div>
+  );
+}
+
+function DiaPago({ fecha, ventasDia, pagosDia, usuario, puedePagar, onPagar, onVerFoto, abiertoInicial }) {
+  const [abierto, setAbierto] = useState(abiertoInicial);
+  const total = ventasDia.reduce((a, v) => a + Math.round(v.costoTotal || 0), 0);
+  const estado = estadoPagoDia(total, pagosDia, fecha);
+  return (
+    <section className="dia-pago">
+      <button type="button" className="dia-pago-cabeza" onClick={() => setAbierto((a) => !a)}>
+        <span>
+          <b>{etiquetaDia(fecha)}</b> <small>{formatFechaCorta(fecha)}</small>
+        </span>
+        <EtiquetaPago estado={estado} />
+      </button>
+      {abierto && (
+        <>
+          {ventasDia.length === 0 ? (
+            <p className="vacio">No hay costos por pagar este día.</p>
+          ) : (
+            <div className="pago-ventas">
+              {ventasDia.map((v) => (
+                <div key={v.id} className="pago-venta">
+                  <span className="pago-venta-hora">{horaDeVenta(v) || "--:--"}</span>
+                  <span className="pago-venta-detalle">
+                    <b>{v.cliente || "Sin nombre"}</b>
+                    <small>{textoProductosVenta(v)}</small>
+                  </span>
+                  <b className="pago-venta-monto">{formatCLP(v.costoTotal)}</b>
+                </div>
+              ))}
+              <div className="pago-venta pago-venta-total">
+                <span>Total del día</span>
+                <b>{formatCLP(total)}</b>
+              </div>
+            </div>
+          )}
+          {pagosDia.map((p) => (
+            <div key={p.id} className="pago-hecho">
+              <span>
+                {formatCLP(p.monto)} · {(CUENTAS_PAGO.find((c) => c.id === p.cuenta) || {}).nombre || p.cuenta} ·{" "}
+                {formatFechaHoraSeg(p.pagadoEn)}
+              </span>
+              {p.foto && (
+                <button type="button" className="link-btn" onClick={() => onVerFoto(p)}>
+                  <Camera size={13} /> Comprobante
+                </button>
+              )}
+            </div>
+          ))}
+          {puedePagar && estado.falta > 0 && (
+            <FormPago
+              key={estado.falta}
+              monto={estado.falta}
+              fecha={fecha}
+              usuario={usuario}
+              ventaIds={ventasDia.map((v) => v.id)}
+              onPagar={onPagar}
+            />
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+function TabPago({ ventas, pagos, usuario, esGerente, vendedores, onPagar, leerFoto }) {
+  const [fotoVer, setFotoVer] = useState(null);
+  const hoy = todayISO();
+  const desde = sumarDiasISO(hoy, -(DIAS_HISTORIAL_PAGOS - 1));
+  const pagosDe = (nombre, fecha) => pagos.filter((p) => p.vendedor === nombre && p.fecha === fecha);
+  const verFoto = (p) => setFotoVer(p);
+
+  if (esGerente) {
+    const dias = [];
+    for (let f = hoy; f >= desde; f = sumarDiasISO(f, -1)) dias.push(f);
+    const filas = dias
+      .map((fecha) => ({
+        fecha,
+        tiendas: vendedores
+          .map((nombre) => ({ nombre, ventasDia: ventasCostoDelDia(ventas, nombre, fecha), pagosDia: pagosDe(nombre, fecha) }))
+          .filter((t) => t.ventasDia.length > 0 || t.pagosDia.length > 0),
+      }))
+      .filter((d) => d.tiendas.length > 0);
+    return (
+      <div>
+        <h2 className="venta-titulo">Pagos de costos</h2>
+        <p className="texto-ayuda">Costos que cada tienda debe transferirte al final del día (últimos {DIAS_HISTORIAL_PAGOS} días).</p>
+        {filas.length === 0 && <p className="vacio">No hay costos por cobrar en estos días.</p>}
+        {filas.map((d) => (
+          <div key={d.fecha} className="grupo-dia">
+            <div className="grupo-dia-cabeza">
+              <span>
+                {etiquetaDia(d.fecha)} · {formatFechaCorta(d.fecha)}
+              </span>
+            </div>
+            {d.tiendas.map((t) => (
+              <div key={t.nombre} className="pago-tienda">
+                <div className="pago-tienda-nombre">{t.nombre}</div>
+                <DiaPago
+                  fecha={d.fecha}
+                  ventasDia={t.ventasDia}
+                  pagosDia={t.pagosDia}
+                  usuario={usuario}
+                  puedePagar={false}
+                  onVerFoto={verFoto}
+                  abiertoInicial={false}
+                />
+              </div>
+            ))}
+          </div>
+        ))}
+        {fotoVer && (
+          <FotoSimpleModal titulo="Comprobante de transferencia" foto={fotoVer.foto} leerFoto={leerFoto} onCerrar={() => setFotoVer(null)} />
+        )}
+      </div>
+    );
+  }
+
+  // Vendedor: hoy, los dias anteriores que quedaron sin pagar y los ultimos pagos.
+  const misVentas = ventas.filter((v) => v.fecha >= INICIO_PAGOS && v.pagadoA === usuario && requiereTicketCosto(v));
+  const fechas = Array.from(new Set([...misVentas.map((v) => v.fecha), ...pagos.filter((p) => p.vendedor === usuario).map((p) => p.fecha)]))
+    .filter((f) => f !== hoy)
+    .sort()
+    .reverse();
+  const resumen = (fecha) => {
+    const ventasDia = ventasCostoDelDia(ventas, usuario, fecha);
+    const pagosDia = pagosDe(usuario, fecha);
+    const total = ventasDia.reduce((a, v) => a + Math.round(v.costoTotal || 0), 0);
+    return { fecha, ventasDia, pagosDia, estado: estadoPagoDia(total, pagosDia, fecha) };
+  };
+  const anteriores = fechas.map(resumen);
+  const sinPagar = anteriores.filter((d) => d.estado.falta > 0);
+  const pagados = anteriores.filter((d) => d.estado.falta === 0 && d.fecha >= desde);
+  const hoyRes = resumen(hoy);
+
+  return (
+    <div>
+      <h2 className="venta-titulo">Pago del día</h2>
+      <DiaPago {...hoyRes} usuario={usuario} puedePagar onPagar={onPagar} onVerFoto={verFoto} abiertoInicial />
+
+      {sinPagar.length > 0 && (
+        <>
+          <h3 className="subtitulo pago-subtitulo-tarde">Días anteriores sin pagar</h3>
+          {sinPagar.map((d) => (
+            <DiaPago key={d.fecha} {...d} usuario={usuario} puedePagar onPagar={onPagar} onVerFoto={verFoto} abiertoInicial />
+          ))}
+        </>
+      )}
+
+      {pagados.length > 0 && (
+        <>
+          <h3 className="subtitulo">Pagos anteriores</h3>
+          {pagados.map((d) => (
+            <DiaPago key={d.fecha} {...d} usuario={usuario} puedePagar={false} onVerFoto={verFoto} abiertoInicial={false} />
+          ))}
+        </>
+      )}
+
+      {fotoVer && (
+        <FotoSimpleModal titulo="Comprobante de transferencia" foto={fotoVer.foto} leerFoto={leerFoto} onCerrar={() => setFotoVer(null)} />
+      )}
+    </div>
+  );
+}
+
 /* ---------- app ---------- */
 
 /* ---------- datos en Firebase ---------- */
@@ -5003,6 +5385,7 @@ function App() {
   const [modalVenta, setModalVenta] = useState(null);
   const [modalResumen, setModalResumen] = useState(null);
   const [modalFotos, setModalFotos] = useState(null);
+  const [pagos, setPagos] = useState([]);
   const [modalLote, setModalLote] = useState(null);
   const [toast, setToast] = useState(null);
   const dbRef = useRef(null);
@@ -5050,6 +5433,14 @@ function App() {
             terminarCarga();
           }, alFallar)
         );
+        if (db.escucharPagos) {
+          desuscribir.push(
+            db.escucharPagos(
+              (lista) => setPagos((prev) => mismoValor(prev, lista.filter((p) => p && p.tipo === "pago"))),
+              () => {}
+            )
+          );
+        }
       })
       .catch(alFallar);
 
@@ -5109,6 +5500,10 @@ function App() {
   function actualizarVenta(venta, fotos) {
     avisarSiFalla(dbRef.current.guardarVenta(venta, fotos));
     setToast("Venta actualizada.");
+  }
+  function registrarPago(pago, foto) {
+    avisarSiFalla(dbRef.current.guardarPago(pago, foto));
+    setToast("Pago registrado.");
   }
   function eliminarVenta(id) {
     const v = ventas.find((x) => x.id === id);
@@ -5257,6 +5652,18 @@ function App() {
             )}
 
             {vista === "graficos" && esGerente && <TabGraficos ventas={ventas} personas={PERSONAS} />}
+
+            {vista === "pago" && !esAyudante && (
+              <TabPago
+                ventas={ventas}
+                pagos={pagos}
+                usuario={usuario}
+                esGerente={esGerente}
+                vendedores={VENDEDORES}
+                onPagar={registrarPago}
+                leerFoto={(id) => dbRef.current.leerFoto(id)}
+              />
+            )}
 
             {enAjustes && (
               <div>
