@@ -603,12 +603,29 @@ function descargarArchivo(nombre, contenido, tipo) {
 }
 
 
+// Venta compartida (agendo y atendio son distintos): quien agendo se lleva el 60% de la ganancia y quien
+// atendio el 40%. Las ventas registradas antes de este cambio no guardan el porcentaje y siguen en 50% / 50%.
+const PCT_AGENDO = 60;
+const PCT_AGENDO_ANTIGUO = 50;
+function pctAgendoDe(venta) {
+  return venta.pctAgendo != null ? venta.pctAgendo : PCT_AGENDO_ANTIGUO;
+}
+// Parte (0 a 1) de la venta que le corresponde a cada uno.
+function fraccionAgendo(venta) {
+  return venta.compartida ? pctAgendoDe(venta) / 100 : 1;
+}
+function fraccionAtendio(venta) {
+  return venta.compartida ? 1 - pctAgendoDe(venta) / 100 : 0;
+}
+
 function gananciaEfectivaDePersona(venta, nombre) {
+  const g = venta.gananciaTotal || 0;
   if (venta.compartida) {
-    if (venta.vendedor === nombre || venta.atendidoPor === nombre) return (venta.gananciaTotal || 0) / 2;
+    if (venta.vendedor === nombre) return g * fraccionAgendo(venta);
+    if (venta.atendidoPor === nombre) return g * fraccionAtendio(venta);
     return 0;
   }
-  return venta.vendedor === nombre ? venta.gananciaTotal || 0 : 0;
+  return venta.vendedor === nombre ? g : 0;
 }
 
 function calcularComisionVenta(venta, nombre, comisiones) {
@@ -626,26 +643,27 @@ function calcularLiquidacion(v) {
   const compartida = !!v.compartida && atendio !== agendo;
   const ganancia = Math.round(v.gananciaTotal || 0);
   const costo = Math.round(v.costoTotal || 0);
-  const pct = compartida ? 50 : 100;
+  const pctA = compartida ? pctAgendoDe(v) : 100;
+  const montoAgendo = Math.round((ganancia * pctA) / 100);
   const partes = compartida
     ? [
-        { nombre: agendo, monto: Math.round(ganancia / 2) },
-        { nombre: atendio, monto: Math.round(ganancia / 2) },
+        { nombre: agendo, pct: pctA, monto: montoAgendo },
+        { nombre: atendio, pct: 100 - pctA, monto: ganancia - montoAgendo },
       ]
-    : [{ nombre: agendo, monto: ganancia }];
+    : [{ nombre: agendo, pct: 100, monto: ganancia }];
   const pagador = v.pagadoA || "";
   const transferencias = [];
   if (pagador) {
     partes.forEach((pt) => {
       if (pt.nombre !== pagador && pt.monto > 0) {
-        transferencias.push({ tipo: "ganancia", desc: `${pct}%`, a: pt.nombre, monto: pt.monto });
+        transferencias.push({ tipo: "ganancia", desc: `${pt.pct}%`, a: pt.nombre, monto: pt.monto });
       }
     });
     if (pagador !== GERENTE && costo > 0) {
       transferencias.push({ tipo: "costo", desc: "Costo", a: GERENTE, monto: costo });
     }
   }
-  return { agendo, atendio, compartida, pct, ganancia, costo, partes, pagador, transferencias };
+  return { agendo, atendio, compartida, ganancia, costo, partes, pagador, transferencias };
 }
 
 // El costo se transfiere a Joyas Pikete cuando el pago lo recibio otra persona; el gerente confirma con un ticket.
@@ -745,7 +763,7 @@ function sumarComoVendedor(ventas, nombre, comisiones) {
     .filter((v) => v.vendedor === nombre)
     .reduce(
       (acc, v) => {
-        const factor = v.compartida ? 0.5 : 1;
+        const factor = fraccionAgendo(v);
         return {
           cantidad: acc.cantidad + 1,
           costo: acc.costo + (v.costoTotal || 0) * factor,
@@ -764,9 +782,9 @@ function sumarComoApoyo(ventas, nombre, comisiones) {
     .reduce(
       (acc, v) => ({
         cantidad: acc.cantidad + 1,
-        costo: acc.costo + (v.costoTotal || 0) * 0.5,
-        venta: acc.venta + (v.precioVentaTotal || 0) * 0.5,
-        ganancia: acc.ganancia + (v.gananciaTotal || 0) * 0.5,
+        costo: acc.costo + (v.costoTotal || 0) * fraccionAtendio(v),
+        venta: acc.venta + (v.precioVentaTotal || 0) * fraccionAtendio(v),
+        ganancia: acc.ganancia + (v.gananciaTotal || 0) * fraccionAtendio(v),
         comision: acc.comision + calcularComisionVenta(v, nombre, comisiones),
       }),
       { cantidad: 0, costo: 0, venta: 0, ganancia: 0, comision: 0 }
@@ -1312,6 +1330,7 @@ const GLOBAL_STYLES = `
   font-size: 14.5px;
   width: 100%;
 }
+.campo input.campo-fijo { opacity: 0.75; cursor: not-allowed; }
 .campo select:focus, .campo input:focus, .campo textarea:focus {
   outline: none; border-color: var(--gold); box-shadow: 0 0 0 3px rgba(242,185,61,0.15);
 }
@@ -1921,7 +1940,7 @@ function BloqueLiquidacion({ venta, liq }) {
       {l.partes.map((pt) => (
         <div key={pt.nombre} className="liq-fila">
           <span>
-            {pt.nombre} {l.pct}%
+            {pt.nombre} {pt.pct}%
           </span>
           <b>{formatCLP(pt.monto)}</b>
         </div>
@@ -2481,6 +2500,8 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, clientes
   const [atendio, setAtendio] = useState((data && (data.atendidoPor || data.vendedor)) || negocio);
   const [agendo, setAgendo] = useState((data && data.vendedor) || negocio);
   const [cliente, setCliente] = useState((data && data.cliente) || "");
+  // Por seguridad solo el gerente puede cambiar la fecha; los demas registran siempre con la fecha de hoy.
+  const puedeCambiarFecha = esGerente;
   const [fecha, setFecha] = useState((data && data.fecha) || todayISO());
   const [notas, setNotas] = useState((data && data.notas) || "");
   // Monto total de la venta (opcional): si se llena, los productos no llevan precio propio.
@@ -2510,8 +2531,10 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, clientes
     setErr("");
   }
 
-  // Si quien atendio y quien agendo son personas distintas, la ganancia se reparte 50% / 50%.
+  // Si quien atendio y quien agendo son personas distintas, la ganancia se reparte 60% agendo / 40% atendio.
+  // Al editar una venta antigua se mantiene el reparto con que se registro.
   const compartida = atendio !== agendo;
+  const pctAgendo = mode === "editar" && data ? pctAgendoDe(data) : PCT_AGENDO;
   const hayMonto = montoTotal.trim() !== "";
   const montoNum = parseFloat(montoTotal) || 0;
 
@@ -2576,7 +2599,7 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, clientes
     costoRealTotal == null
       ? null
       : detalleGananciaReal(
-          { vendedor: agendo, atendidoPor: atendio, compartida, costoTotal, gananciaTotal },
+          { vendedor: agendo, atendidoPor: atendio, compartida, pctAgendo, costoTotal, gananciaTotal },
           costosReales,
           comisiones,
           costoRealTotal
@@ -2675,10 +2698,11 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, clientes
       vendedor: agendo,
       atendidoPor: atendio,
       compartida,
+      pctAgendo,
       pagadoA,
       canal,
       cliente: cliente.trim(),
-      fecha,
+      fecha: !puedeCambiarFecha && mode !== "editar" ? todayISO() : fecha,
       items: itemsFinal,
       ventaPorTotal: hayMonto,
       costoTotal: Math.round(costoTotal),
@@ -2841,7 +2865,10 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, clientes
             <ListaPersonas personas={personasLista} valor={agendo} onCambio={setAgendo} />
           </label>
           {ocultarGanancia ? null : compartida ? (
-            <p className="texto-ayuda">Atendió y Agendó son distintos: la ganancia se reparte 50% / 50%.</p>
+            <p className="texto-ayuda">
+              Atendió y Agendó son distintos: {agendo} (agendó) se lleva el {pctAgendo}% de la ganancia y {atendio}{" "}
+              (atendió) el {100 - pctAgendo}%.
+            </p>
           ) : (
             <p className="texto-ayuda">{atendio} atendió y agendó: se lleva el 100% de la ganancia.</p>
           )}
@@ -2854,7 +2881,13 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, clientes
 
         <label className="campo">
           <span>Fecha</span>
-          <input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} />
+          <input
+            type="date"
+            value={fecha}
+            onChange={(e) => setFecha(e.target.value)}
+            disabled={!puedeCambiarFecha}
+            className={puedeCambiarFecha ? "" : "campo-fijo"}
+          />
         </label>
 
         <div className="bloque-monto">
@@ -3098,6 +3131,7 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, clientes
               vendedor: agendo,
               atendidoPor: atendio,
               compartida,
+              pctAgendo,
               pagadoA: pagadoA,
               costoTotal,
               gananciaTotal,
