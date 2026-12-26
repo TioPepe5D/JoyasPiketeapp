@@ -25,6 +25,8 @@ const {
   RefreshCw,
   Camera,
   Wallet,
+  Eye,
+  EyeOff,
 } = LucideReact;
 
 const GERENTE = "Joyas Pikete";
@@ -1189,6 +1191,23 @@ const GLOBAL_STYLES = `
   width: 100%;
   max-width: 340px;
 }
+.ganancia-toggle {
+  display: inline-flex; align-items: center; gap: 6px; background: transparent; border: none; padding: 0;
+  color: inherit; font: inherit; cursor: pointer;
+}
+.ganancia-tapada-bloque {
+  width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px;
+  border: 1px dashed var(--border-strong); border-radius: var(--radius); background: var(--surface);
+  color: var(--muted); font-family: var(--font-body); font-size: 13px; cursor: pointer; margin-bottom: 14px;
+}
+.ganancia-tapada-ver { display: inline-flex; align-items: center; gap: 6px; color: var(--gold-bright); font-weight: 600; }
+.ganancia-resumen {
+  display: flex; flex-direction: column; align-items: inherit; text-align: inherit; background: transparent; border: none;
+  padding: 0; font: inherit; color: inherit; cursor: pointer;
+}
+.ganancia-resumen span { display: inline-flex; align-items: center; gap: 4px; }
+.ganancia-resumen.tapada strong { color: var(--muted); letter-spacing: 1px; }
+.pago-acciones { display: flex; gap: 8px; margin: 0 14px 12px; }
 .dia-pago { border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface); margin-bottom: 12px; overflow: hidden; }
 .dia-pago-cabeza {
   width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px;
@@ -2646,6 +2665,10 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, clientes
   const materiales = ordenarCategorias(Object.keys(precios));
   const esAyudante = !!clientesDe;
   const ocultarGanancia = esAyudante;
+  // Vendedores: la ganancia queda tapada mientras registran (el cliente puede estar mirando); se ve al tocarla.
+  const [verGanancia, setVerGanancia] = useState(esGerente);
+  const gananciaTapada = !ocultarGanancia && !verGanancia;
+  const alternarGanancia = () => setVerGanancia((v) => !v);
   const [negocio, setNegocio] = useState(esAyudante ? (data && data.vendedor) || "" : usuario);
   const personasLista = esAyudante ? clientesDe : personas;
 
@@ -3248,7 +3271,12 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, clientes
                   ? `Costo del regalo: ${formatCLP(it.calc.costo)}`
                   : hayMonto || ocultarGanancia
                   ? `Costo: ${formatCLP(it.calc.costo)}`
-                  : `Ganancia: ${formatCLP(it.calc.ganancia)}`}
+                  : (
+                    <button type="button" className="ganancia-toggle" onClick={alternarGanancia}>
+                      Ganancia: {gananciaTapada ? "$ ••••" : formatCLP(it.calc.ganancia)}
+                      {gananciaTapada ? <Eye size={13} /> : <EyeOff size={13} />}
+                    </button>
+                  )}
               </div>
             </div>
           ))}
@@ -3317,7 +3345,15 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, clientes
           )}
         </div>
 
-        {!ocultarGanancia && (costoTotal > 0 || precioVentaTotal > 0) && (
+        {gananciaTapada && (costoTotal > 0 || precioVentaTotal > 0) && (
+          <button type="button" className="ganancia-tapada-bloque" onClick={alternarGanancia}>
+            <span>Reparto de ganancia y transferencias</span>
+            <span className="ganancia-tapada-ver">
+              •••• <Eye size={14} /> Ver
+            </span>
+          </button>
+        )}
+        {!ocultarGanancia && !gananciaTapada && (costoTotal > 0 || precioVentaTotal > 0) && (
           <BloqueLiquidacion
             liq={calcularLiquidacion({
               vendedor: agendo,
@@ -3355,10 +3391,17 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, clientes
               <strong>{formatCLP(costoTotal)}</strong>
             </div>
             {!ocultarGanancia && (
-              <div className={gananciaTotal >= 0 ? "positivo" : "negativo"}>
-                <span>Ganancia</span>
-                <strong>{formatCLP(gananciaTotal)}</strong>
-              </div>
+              <button
+                type="button"
+                className={`ganancia-resumen ${gananciaTapada ? "tapada" : gananciaTotal >= 0 ? "positivo" : "negativo"}`}
+                onClick={alternarGanancia}
+                aria-label={gananciaTapada ? "Mostrar ganancia" : "Ocultar ganancia"}
+              >
+                <span>
+                  Ganancia {gananciaTapada ? <Eye size={12} /> : <EyeOff size={12} />}
+                </span>
+                <strong>{gananciaTapada ? "$ ••••" : formatCLP(gananciaTotal)}</strong>
+              </button>
             )}
           </div>
 
@@ -5127,8 +5170,66 @@ function FormPago({ monto, fecha, usuario, ventaIds, onPagar }) {
   );
 }
 
-function DiaPago({ fecha, ventasDia, pagosDia, usuario, puedePagar, onPagar, onVerFoto, abiertoInicial }) {
+function textoResumenPago(nombre, fecha, ventasDia, pagosDia, total, estado) {
+  const lineas = [`*Pago de costos · ${nombre}*`, `Fecha: ${formatFechaCorta(fecha)}`, ""];
+  lineas.push(`Ventas (${ventasDia.length}):`);
+  ventasDia
+    .slice()
+    .sort((a, b) => String(a.timestamp || "").localeCompare(String(b.timestamp || "")))
+    .forEach((v) => {
+      lineas.push(`• ${horaDeVenta(v) || "--:--"} ${v.cliente || "Sin nombre"} · ${textoProductosVenta(v)} · ${formatCLP(v.costoTotal)}`);
+    });
+  lineas.push("", `*Total costos del día: ${formatCLP(total)}*`);
+  pagosDia.forEach((p) => {
+    const c = CUENTAS_PAGO.find((x) => x.id === p.cuenta);
+    lineas.push(`Pagado ${formatCLP(p.monto)} a ${c ? `${c.nombre} (${c.banco} ${c.numero})` : p.cuenta} el ${formatFechaHoraSeg(p.pagadoEn)}`);
+  });
+  const textoEstado = {
+    aprobado: "Pago Aprobado ✅",
+    atrasado: "Pago atrasado ⚠️",
+    "atrasado-pendiente": `Pago atrasado ⚠️ · falta ${formatCLP(estado.falta)}`,
+    pendiente: `Pendiente de pago · falta ${formatCLP(estado.falta)}`,
+  }[estado.codigo];
+  if (textoEstado) lineas.push(`Estado: ${textoEstado}`);
+  return lineas.join("\n");
+}
+
+function ResumenPagoModal({ texto, onCerrar }) {
+  const [copiado, setCopiado] = useState(false);
+  async function copiar() {
+    try {
+      await navigator.clipboard.writeText(texto);
+      setCopiado(true);
+      setTimeout(() => setCopiado(false), 1500);
+    } catch (e) {}
+  }
+  return (
+    <div className="modal-overlay" onClick={onCerrar}>
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-header">
+          <h2>Resumen del pago</h2>
+          <button className="icon-btn" onClick={onCerrar} aria-label="Cerrar">
+            <X size={17} />
+          </button>
+        </div>
+        <p className="texto-ayuda">Envía este resumen por WhatsApp junto con la foto de la transferencia.</p>
+        <textarea className="resumen-texto" readOnly value={texto} rows={Math.min(22, texto.split("\n").length + 2)} />
+        <div className="modal-acciones modal-acciones-envolver">
+          <a className="btn btn-primario" href={`https://wa.me/?text=${encodeURIComponent(texto)}`} target="_blank" rel="noopener noreferrer">
+            <MessageCircle size={16} /> WhatsApp
+          </a>
+          <button className="btn btn-secundario" onClick={copiar}>
+            {copiado ? "Copiado" : "Copiar texto"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function DiaPago({ nombre, fecha, ventasDia, pagosDia, usuario, puedePagar, onPagar, onVerFoto, abiertoInicial }) {
   const [abierto, setAbierto] = useState(abiertoInicial);
+  const [verResumen, setVerResumen] = useState(false);
   const total = ventasDia.reduce((a, v) => a + Math.round(v.costoTotal || 0), 0);
   const estado = estadoPagoDia(total, pagosDia, fecha);
   return (
@@ -5174,6 +5275,19 @@ function DiaPago({ fecha, ventasDia, pagosDia, usuario, puedePagar, onPagar, onV
               )}
             </div>
           ))}
+          {ventasDia.length > 0 && (
+            <div className="pago-acciones">
+              <button type="button" className="btn btn-secundario" onClick={() => setVerResumen(true)}>
+                <MessageCircle size={15} /> Resumen para WhatsApp
+              </button>
+            </div>
+          )}
+          {verResumen && (
+            <ResumenPagoModal
+              texto={textoResumenPago(nombre || usuario, fecha, ventasDia, pagosDia, total, estado)}
+              onCerrar={() => setVerResumen(false)}
+            />
+          )}
           {puedePagar && estado.falta > 0 && (
             <FormPago
               key={estado.falta}
@@ -5224,6 +5338,7 @@ function TabPago({ ventas, pagos, usuario, esGerente, vendedores, onPagar, leerF
               <div key={t.nombre} className="pago-tienda">
                 <div className="pago-tienda-nombre">{t.nombre}</div>
                 <DiaPago
+                  nombre={t.nombre}
                   fecha={d.fecha}
                   ventasDia={t.ventasDia}
                   pagosDia={t.pagosDia}
