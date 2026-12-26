@@ -194,9 +194,9 @@ const GRANULARIDADES = [
 const TABS_GERENTE = [
   { id: "venta", label: "Venta", icono: Receipt },
   { id: "historial", label: "Historial", icono: History },
+  { id: "pago", label: "Pago", icono: Wallet },
   { id: "reportes", label: "Reportes", icono: BarChart3 },
   { id: "graficos", label: "Gráficos", icono: TrendingUp },
-  { id: "pago", label: "Pago", icono: Wallet },
 ];
 const TABS_VENDEDOR = TABS_GERENTE.filter((t) => t.id !== "graficos");
 const TABS_AYUDANTE = TABS_GERENTE.filter((t) => t.id === "venta" || t.id === "historial");
@@ -297,6 +297,14 @@ function isoDeDate(d) {
 function parseISOLocal(iso) {
   const [y, m, d] = iso.split("-").map(Number);
   return new Date(y, m - 1, d);
+}
+
+// Vuelve al inicio del contenido (la app se desliza dentro de .app-shell, no la ventana).
+function subirArriba() {
+  if (typeof document === "undefined") return;
+  const el = document.querySelector(".app-shell");
+  if (el) el.scrollTop = 0;
+  if (window.scrollTo) window.scrollTo(0, 0);
 }
 
 function todayISO() {
@@ -1085,7 +1093,14 @@ const GLOBAL_STYLES = `
   --font-display: 'Space Grotesk', 'IBM Plex Sans', sans-serif;
   --font-body: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, sans-serif;
 
-  min-height: 100vh;
+  /* La app es el contenedor que se desliza (y no la pagina): asi la barra de abajo y el
+     encabezado quedan quietos y la pagina no "rebota" al deslizar en el iPhone. */
+  position: fixed;
+  inset: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: none;
   background: var(--ink);
   color: var(--ivory);
   font-family: var(--font-body);
@@ -3413,7 +3428,7 @@ function TabVenta({ usuario, esGerente, precios, personas, clientesDe, costosRea
       onGuardar={(venta, fotos) => {
         onGuardar(venta, fotos);
         reiniciar();
-        if (typeof window !== "undefined" && window.scrollTo) window.scrollTo(0, 0);
+        subirArriba();
       }}
     />
   );
@@ -3563,7 +3578,7 @@ function TabHistorial({ ventas, usuario, esGerente, esAyudante, personas, comisi
     setCanalF("todos");
     setBusqueda("");
     setLimite(40);
-    if (typeof window !== "undefined" && window.scrollTo) window.scrollTo(0, 0);
+    subirArriba();
   }
 
   const grupos = [];
@@ -5462,7 +5477,7 @@ function App() {
   }, [toast]);
 
   useEffect(() => {
-    if (typeof window !== "undefined" && window.scrollTo) window.scrollTo(0, 0);
+    subirArriba();
   }, [vista]);
 
   useEffect(() => {
