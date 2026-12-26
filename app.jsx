@@ -281,7 +281,9 @@ async function prepararFotoPesa(archivo, usuario) {
 
 function fotosDeVenta(venta) {
   const deItems = (venta.items || []).filter((it) => it.foto && it.foto.id).map((it) => it.foto);
-  return venta.fotoPedido && venta.fotoPedido.id ? [venta.fotoPedido, ...deItems] : deItems;
+  const pedido = venta.fotoPedido && venta.fotoPedido.id ? [venta.fotoPedido] : [];
+  // Fotos que se cambiaron o quitaron al editar: se guardan igual para que el gerente pueda revisarlas.
+  return [...pedido, ...deItems, ...(venta.fotosAnteriores || [])];
 }
 
 function isoDeDate(d) {
@@ -1168,6 +1170,13 @@ const GLOBAL_STYLES = `
   width: 100%;
   max-width: 340px;
 }
+.reglas {
+  width: 100%; max-width: 340px; border: 1px solid var(--border-strong); border-radius: var(--radius);
+  background: var(--surface); padding: 14px 16px 6px; font-size: 13px; line-height: 1.5; color: var(--ivory);
+}
+.reglas h3 { font-family: var(--font-display); font-size: 15px; font-weight: 600; color: var(--gold-bright); margin: 0 0 8px; }
+.reglas ol { margin: 0 0 14px; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
+.reglas-multas li::marker { color: var(--red); font-weight: 700; }
 .login-item {
   position: relative;
   overflow: hidden;
@@ -1489,6 +1498,7 @@ const GLOBAL_STYLES = `
 .foto-pesa-lista { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius); }
 .foto-pesa-mini { width: 52px; height: 52px; border-radius: 6px; object-fit: cover; flex-shrink: 0; }
 .foto-pesa-mini-vacia { display: inline-flex; align-items: center; justify-content: center; background: var(--surface-2); color: var(--muted); }
+.foto-pesa-bloqueada { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); }
 .foto-pesa-info { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .foto-pesa-info b { font-size: 13px; font-weight: 600; }
 .foto-pesa-info small { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -1847,6 +1857,38 @@ function Header({ usuario, esGerente, esAyudante, onLogout, onAjustes, ajustesAc
   );
 }
 
+const REGLAS = [
+  "Todas las ventas deben ingresarse a la aplicación y cada categoría vendida debe adjuntar la foto obligatoria del gramaje y la foto final del pedido (todo lo que se lleva el cliente).",
+  "Todas las ventas se tienen que ABRIR en el momento de contabilizar al cliente y CERRAR apenas se cierre la venta, y esto se debe registrar al instante.",
+  "Todas las ventas registran automáticamente la fecha y la hora, también en el sector de pesaje.",
+  "Se deben transferir todos los costos al final del día.",
+  "Todas las ventas se chequearán con cámara al final del día para confirmar que no haya errores.",
+];
+const MULTAS = [
+  "Primer error: $50.000 y anulación de las ventas del día.",
+  "Segundo error: $100.000 y anulación de las ventas de toda la semana.",
+  "Tercer error: expulsión de la joyería por continuidad de errores.",
+];
+
+function ReglasYMultas() {
+  return (
+    <div className="reglas">
+      <h3>Reglas</h3>
+      <ol>
+        {REGLAS.map((r) => (
+          <li key={r}>{r}</li>
+        ))}
+      </ol>
+      <h3>Multas por mal ingreso</h3>
+      <ol className="reglas-multas">
+        {MULTAS.map((m) => (
+          <li key={m}>{m}</li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
 function LoginScreen({ personas, pins, onLogin }) {
   const [seleccion, setSeleccion] = useState(null);
   const [pin, setPin] = useState("");
@@ -1875,13 +1917,16 @@ function LoginScreen({ personas, pins, onLogin }) {
       </div>
 
       {!seleccion ? (
-        <div className="login-lista">
-          {personas.map((nombre) => (
-            <button key={nombre} className={`login-item ${AYUDANTES[nombre] ? "tema-azul" : ""}`} onClick={() => elegir(nombre)}>
-              {nombre}
-            </button>
-          ))}
-        </div>
+        <>
+          <div className="login-lista">
+            {personas.map((nombre) => (
+              <button key={nombre} className={`login-item ${AYUDANTES[nombre] ? "tema-azul" : ""}`} onClick={() => elegir(nombre)}>
+                {nombre}
+              </button>
+            ))}
+          </div>
+          <ReglasYMultas />
+        </>
       ) : (
         <div className={`login-pin ${AYUDANTES[seleccion] ? "tema-azul" : ""}`}>
           <p className="login-pin-nombre">{seleccion}</p>
@@ -2031,7 +2076,7 @@ function FranjaTicket({ venta, puedeConfirmar, onConfirmar, onQuitar }) {
   );
 }
 
-function VentaFila({ venta, onEditar, onDuplicar, onEliminar, onResumen, onFotos, comisiones, costosReales, comisionDe, puedeEditar = true, ocultarDia = false, ocultarGanancia = false, puedeConfirmarTicket = false, onConfirmarTicket, onQuitarTicket }) {
+function VentaFila({ venta, onEditar, onDuplicar, onEliminar, onResumen, onFotos, puedeEliminar, comisiones, costosReales, comisionDe, puedeEditar = true, ocultarDia = false, ocultarGanancia = false, puedeConfirmarTicket = false, onConfirmarTicket, onQuitarTicket }) {
   const [confirmar, setConfirmar] = useState(false);
   const items = (venta.items || []).map(normalizarItem);
   const tieneRegalo = items.some((it) => it.esRegalo);
@@ -2158,7 +2203,7 @@ function VentaFila({ venta, onEditar, onDuplicar, onEliminar, onResumen, onFotos
             <Camera size={13} /> Fotos ({fotosDeVenta(venta).length})
           </button>
         )}
-        {!puedeEditar ? null : !confirmar ? (
+        {!(puedeEliminar != null ? puedeEliminar : puedeEditar) ? null : !confirmar ? (
           <button className="link-btn link-peligro" onClick={() => setConfirmar(true)}>
             <Trash2 size={13} /> Eliminar
           </button>
@@ -2338,7 +2383,8 @@ function InputDinero({ value, onChange, ...resto }) {
   );
 }
 
-function CampoFotoPesa({ etiqueta = "Foto gramaje", foto, dataUrl, obligatoria, usuario, onFoto, onQuitar }) {
+// bloqueada: foto ya enviada que solo el gerente puede cambiar o quitar.
+function CampoFotoPesa({ etiqueta = "Foto gramaje", foto, dataUrl, obligatoria, bloqueada, usuario, onFoto, onQuitar }) {
   const ref = useRef(null);
   const [procesando, setProcesando] = useState(false);
   const [err, setErr] = useState("");
@@ -2375,10 +2421,16 @@ function CampoFotoPesa({ etiqueta = "Foto gramaje", foto, dataUrl, obligatoria, 
             <b>{etiqueta}</b>
             <small>{formatFechaHoraSeg(foto.tomadaEn)}</small>
           </div>
-          <button type="button" className="link-btn" onClick={abrirCamara} disabled={procesando}>
-            {procesando ? "..." : "Cambiar"}
-          </button>
-          {!obligatoria && (
+          {bloqueada ? (
+            <span className="foto-pesa-bloqueada" title="Solo el gerente puede cambiar una foto enviada">
+              <Lock size={13} /> Enviada
+            </span>
+          ) : (
+            <button type="button" className="link-btn" onClick={abrirCamara} disabled={procesando}>
+              {procesando ? "..." : "Cambiar"}
+            </button>
+          )}
+          {!obligatoria && !bloqueada && (
             <button type="button" className="link-btn link-peligro" onClick={onQuitar}>
               Quitar
             </button>
@@ -2410,6 +2462,12 @@ function FotosVentaModal({ venta, leerFoto, onCerrar }) {
       titulo: `${it.esRegalo ? "🎁 " : ""}Foto gramaje · ${nombreItemVenta(it)}`,
       foto: it.foto,
     })),
+    ...(venta.fotosAnteriores || []).map((f) => ({
+      clave: "ant-" + f.id,
+      titulo: `Cambiada o quitada al editar · ${f.de || "Foto"}`,
+      foto: f,
+      nota: `Quitada ${formatFechaHoraSeg(f.quitadaEn)}${f.quitadaPor ? ` por ${f.quitadaPor}` : ""}`,
+    })),
   ];
   const [imagenes, setImagenes] = useState({});
 
@@ -2438,7 +2496,7 @@ function FotosVentaModal({ venta, leerFoto, onCerrar }) {
           {venta.cliente || "Sin nombre"} · venta registrada {formatFechaHoraSeg(venta.timestamp)}
           {venta.registradoPor ? ` por ${venta.registradoPor}` : ""}
         </p>
-        {entradas.map(({ clave, titulo, foto }) => {
+        {entradas.map(({ clave, titulo, foto, nota }) => {
           const img = foto && imagenes[foto.id];
           return (
             <div key={clave} className="foto-venta">
@@ -2458,6 +2516,7 @@ function FotosVentaModal({ venta, leerFoto, onCerrar }) {
                     Foto tomada {formatFechaHoraSeg(foto.tomadaEn)}
                     {foto.por ? ` por ${foto.por}` : ""}
                   </small>
+                  {nota && <p className="aviso-venta">{nota}</p>}
                   {fotoDesfasada(foto) && (
                     <p className="aviso-venta">
                       Ojo: el archivo de la foto es del {formatFechaHoraSeg(foto.archivoFecha)}; no parece tomada en el
@@ -2727,12 +2786,29 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, clientes
     ) {
       venta.ticketCosto = data.ticketCosto;
     }
-    const fotosFinal = fotosDeVenta(venta);
-    const nuevas = fotosFinal
+    // Las fotos ya enviadas no se pierden al editar: si se cambian o se quita su producto, pasan a
+    // "fotosAnteriores". Solo el gerente las borra de verdad.
+    if (mode === "editar" && data && data.fotosAnteriores) venta.fotosAnteriores = data.fotosAnteriores;
+    const idsActuales = fotosDeVenta(venta).map((f) => f.id);
+    const sacadas = mode === "editar" && data ? fotosDeVenta(data).filter((f) => !idsActuales.includes(f.id)) : [];
+    let borrar = [];
+    if (sacadas.length && esGerente) {
+      borrar = sacadas.map((f) => f.id);
+    } else if (sacadas.length) {
+      const descripcion = (f) => {
+        if (data.fotoPedido && data.fotoPedido.id === f.id) return "Foto pedido completo";
+        const it = (data.items || []).map(normalizarItem).find((x) => x.foto && x.foto.id === f.id);
+        return it ? `Foto gramaje · ${nombreItemVenta(it)}` : "Foto";
+      };
+      const ahora = new Date().toISOString();
+      venta.fotosAnteriores = [
+        ...(venta.fotosAnteriores || []),
+        ...sacadas.map((f) => ({ ...f, de: f.de || descripcion(f), quitadaEn: f.quitadaEn || ahora, quitadaPor: f.quitadaPor || usuario })),
+      ];
+    }
+    const nuevas = fotosDeVenta(venta)
       .filter((f) => fotosNuevas[f.id])
       .map((f) => ({ ...f, dataUrl: fotosNuevas[f.id], ventaId: venta.id, fecha: venta.fecha }));
-    const idsFinal = fotosFinal.map((f) => f.id);
-    const borrar = mode === "editar" && data ? fotosDeVenta(data).map((f) => f.id).filter((id) => !idsFinal.includes(id)) : [];
     onGuardar(venta, { nuevas, borrar });
   }
 
@@ -3048,6 +3124,7 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, clientes
                 foto={it.foto}
                 dataUrl={it.foto ? fotosNuevas[it.foto.id] : null}
                 obligatoria={fotoObligatoria && !idsGuardados.includes(it.id)}
+                bloqueada={!esGerente && !!it.foto && !fotosNuevas[it.foto.id]}
                 usuario={usuario}
                 onFoto={(f) => ponerFoto(it.id, f)}
                 onQuitar={() => actualizarItem(it.id, { foto: null })}
@@ -3147,6 +3224,7 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, clientes
             foto={fotoPedido}
             dataUrl={fotoPedido ? fotosNuevas[fotoPedido.id] : null}
             obligatoria={fotoObligatoria && mode !== "editar"}
+            bloqueada={!esGerente && !!fotoPedido && !fotosNuevas[fotoPedido.id]}
             usuario={usuario}
             onFoto={ponerFotoPedido}
             onQuitar={() => setFotoPedido(null)}
@@ -3568,6 +3646,12 @@ function TabHistorial({ ventas, usuario, esGerente, esAyudante, personas, comisi
                 costosReales={esGerente ? costosReales : undefined}
                 ocultarGanancia={esAyudante}
                 puedeEditar={esGerente || v.vendedor === usuario || v.atendidoPor === usuario || v.registradoPor === usuario}
+                // Una venta con fotos solo la elimina el gerente: asi las fotos enviadas no se pueden borrar.
+                puedeEliminar={
+                  esGerente ||
+                  (fotosDeVenta(v).length === 0 &&
+                    (v.vendedor === usuario || v.atendidoPor === usuario || v.registradoPor === usuario))
+                }
               />
             ))}
           </div>
