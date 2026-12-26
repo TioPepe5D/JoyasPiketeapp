@@ -54,7 +54,7 @@ const PRECIOS_INICIALES = {
   "Cadenas Hombre": 520,
   "Pulseras Hombre y mujer": 550,
   "Cadenas Mujer": 550,
-  "Aros, Colgantes, Anillos Microzircon": 850,
+  "Aros, Colgantes, Anillos Microzircon": 950,
   "Colgantes Lisos": 950,
   "Aros Lisos": 950,
   "Cadenas Microzircon": 800,
@@ -70,7 +70,7 @@ const COSTOS_REALES_INICIALES = {
   "Cadenas Hombre": 390,
   "Pulseras Hombre y mujer": 410,
   "Cadenas Mujer": 410,
-  "Aros, Colgantes, Anillos Microzircon": 550,
+  "Aros, Colgantes, Anillos Microzircon": 650,
   "Colgantes Lisos": 550,
   "Aros Lisos": 650,
   "Cadenas Microzircon": 660,
@@ -4724,6 +4724,11 @@ function prepararConfig(config) {
   const fusionPrecios = fusionarYEliminarCategorias(config.precios || PRECIOS_INICIALES);
   let precios = fusionPrecios.catalogo;
   if (!config.precios || fusionPrecios.cambio) faltantes.push("precios");
+  // Al juntar Aros, Colgantes y Anillos quedo con el precio antiguo de Aros y Colgantes (850); el correcto es 950.
+  if (precios[CATEGORIA_AROS_COLGANTES_ANILLOS] == null || precios[CATEGORIA_AROS_COLGANTES_ANILLOS] === 850) {
+    precios = { ...precios, [CATEGORIA_AROS_COLGANTES_ANILLOS]: 950 };
+    if (!faltantes.includes("precios")) faltantes.push("precios");
+  }
   if (precios["Aros Lisos"] == null) {
     precios = { ...precios, "Aros Lisos": 950 };
     if (!faltantes.includes("precios")) faltantes.push("precios");
@@ -4739,6 +4744,14 @@ function prepararConfig(config) {
   // 550 fue el valor provisorio de la primera version; el costo real correcto es 650.
   if (costosReales["Aros Lisos"] == null || costosReales["Aros Lisos"] === 550) {
     costosReales = { ...costosReales, "Aros Lisos": 650 };
+    if (!faltantes.includes("costosReales")) faltantes.push("costosReales");
+  }
+  // Mismo caso en el costo real: quedo con 550 y el correcto es 650.
+  if (
+    costosReales[CATEGORIA_AROS_COLGANTES_ANILLOS] == null ||
+    costosReales[CATEGORIA_AROS_COLGANTES_ANILLOS] === 550
+  ) {
+    costosReales = { ...costosReales, [CATEGORIA_AROS_COLGANTES_ANILLOS]: 650 };
     if (!faltantes.includes("costosReales")) faltantes.push("costosReales");
   }
   if (costosReales["Plata Italiana 925"] == null) {
