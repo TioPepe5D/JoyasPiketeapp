@@ -1218,7 +1218,13 @@ const GLOBAL_STYLES = `
 .pago-estado { font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 999px; white-space: nowrap; }
 .pago-ok { color: #0B0B0D; background: var(--green, #4ADE80); }
 .pago-tarde { color: #fff; background: var(--red); }
-.pago-pendiente { color: var(--gold-bright); background: var(--gold-tint-2); border: 1px solid var(--gold); }
+.pago-pendiente { color: #fff; background: var(--red); }
+.dia-pago-cabeza .dia-pago-abrir {
+  flex: 1; text-align: left; background: transparent; border: none; padding: 0; color: var(--ivory);
+  font-family: var(--font-body); font-size: 14px; cursor: pointer;
+}
+.pago-estado-btn { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 3px; background: transparent; border: none; padding: 0; cursor: pointer; }
+.pago-sin-ticket { font-size: 11px; color: var(--muted); }
 .pago-ventas { border-top: 1px solid var(--border); padding-top: 8px; }
 .pago-venta { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
 .pago-venta-hora { color: var(--muted); font-variant-numeric: tabular-nums; width: 42px; flex-shrink: 0; }
@@ -5048,8 +5054,11 @@ function estadoPagoDia(total, pagosDia, fecha) {
   const pagado = pagosDia.reduce((a, p) => a + (p.monto || 0), 0);
   const falta = Math.max(0, total - pagado);
   if (total <= 0) return { codigo: "sin", pagado, falta: 0 };
+  if (falta > 0 && pagosDia.some((p) => p.aprobacion && p.aprobadoTotal >= total)) return { codigo: "aprobado", pagado, falta: 0 };
   if (falta > 0) return { codigo: fecha < todayISO() ? "atrasado-pendiente" : "pendiente", pagado, falta };
-  const tarde = pagosDia.some((p) => isoDeDate(new Date(p.pagadoEn)) > fecha);
+  // Si el gerente aprobo el dia, queda aprobado aunque se haya pagado tarde.
+  if (pagosDia.some((p) => p.aprobacion)) return { codigo: "aprobado", pagado, falta: 0 };
+  const tarde = pagosDia.some((p) => !p.aprobacion && isoDeDate(new Date(p.pagadoEn)) > fecha);
   return { codigo: tarde ? "atrasado" : "aprobado", pagado, falta: 0 };
 }
 
@@ -5194,6 +5203,10 @@ function textoResumenPago(nombre, fecha, ventasDia, pagosDia, total, estado) {
     });
   lineas.push("", `*Total costos del día: ${formatCLP(total)}*`);
   pagosDia.forEach((p) => {
+    if (p.aprobacion) {
+      lineas.push(`Aprobado por ${p.aprobadoPor || GERENTE} el ${formatFechaHoraSeg(p.pagadoEn)}`);
+      return;
+    }
     const c = CUENTAS_PAGO.find((x) => x.id === p.cuenta);
     lineas.push(`Pagado ${formatCLP(p.monto)} a ${c ? `${c.nombre} (${c.banco} ${c.numero})` : p.cuenta} el ${formatFechaHoraSeg(p.pagadoEn)}`);
   });
@@ -5220,7 +5233,7 @@ function ResumenPagoModal({ texto, onCerrar }) {
     <div className="modal-overlay" onClick={onCerrar}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
-          <h2>Resumen del pago</h2>
+          <h2>Resumen de Pago</h2>
           <button className="icon-btn" onClick={onCerrar} aria-label="Cerrar">
             <X size={17} />
           </button>
@@ -5240,19 +5253,36 @@ function ResumenPagoModal({ texto, onCerrar }) {
   );
 }
 
-function DiaPago({ nombre, fecha, ventasDia, pagosDia, usuario, puedePagar, onPagar, onVerFoto, abiertoInicial }) {
+function DiaPago({ nombre, fecha, ventasDia, pagosDia, usuario, puedePagar, onPagar, onAprobar, onVerFoto, abiertoInicial }) {
   const [abierto, setAbierto] = useState(abiertoInicial);
   const [verResumen, setVerResumen] = useState(false);
   const total = ventasDia.reduce((a, v) => a + Math.round(v.costoTotal || 0), 0);
   const estado = estadoPagoDia(total, pagosDia, fecha);
+  const sinTicket = ventasDia.filter((v) => !ticketConfirmado(v));
+  // El gerente aprueba tocando el estado: queda "Pago Aprobado" y se confirman los tickets de esas ventas.
+  const puedeAprobar = !!onAprobar && total > 0 && (!pagosDia.some((p) => p.aprobacion) || sinTicket.length > 0);
+  function aprobar() {
+    const msg =
+      `¿Aprobar el pago de ${nombre} del ${formatFechaCorta(fecha)} (${formatCLP(total)})?` +
+      (sinTicket.length ? ` Se confirmarán los tickets de ${sinTicket.length} ${sinTicket.length === 1 ? "venta" : "ventas"}.` : "");
+    if (typeof window !== "undefined" && window.confirm && !window.confirm(msg)) return;
+    onAprobar({ nombre, fecha, total, ventaIds: ventasDia.map((v) => v.id), sinTicket: sinTicket.map((v) => v.id), yaAprobado: pagosDia.some((p) => p.aprobacion) });
+  }
   return (
     <section className="dia-pago">
-      <button type="button" className="dia-pago-cabeza" onClick={() => setAbierto((a) => !a)}>
-        <span>
+      <div className="dia-pago-cabeza">
+        <button type="button" className="dia-pago-abrir" onClick={() => setAbierto((a) => !a)}>
           <b>{etiquetaDia(fecha)}</b> <small>{formatFechaCorta(fecha)}</small>
-        </span>
-        <EtiquetaPago estado={estado} />
-      </button>
+        </button>
+        {puedeAprobar ? (
+          <button type="button" className="pago-estado-btn" onClick={aprobar} title="Tocar para aprobar el pago">
+            <EtiquetaPago estado={estado} />
+            {estado.codigo === "aprobado" && sinTicket.length > 0 && <small className="pago-sin-ticket">{sinTicket.length} sin ticket</small>}
+          </button>
+        ) : (
+          <EtiquetaPago estado={estado} />
+        )}
+      </div>
       {abierto && (
         <>
           {ventasDia.length === 0 ? (
@@ -5275,7 +5305,14 @@ function DiaPago({ nombre, fecha, ventasDia, pagosDia, usuario, puedePagar, onPa
               </div>
             </div>
           )}
-          {pagosDia.map((p) => (
+          {pagosDia.map((p) =>
+            p.aprobacion ? (
+              <div key={p.id} className="pago-hecho">
+                <span>
+                  Aprobado por {p.aprobadoPor || GERENTE} · {formatFechaHoraSeg(p.pagadoEn)}
+                </span>
+              </div>
+            ) : (
             <div key={p.id} className="pago-hecho">
               <span>
                 {formatCLP(p.monto)} · {(CUENTAS_PAGO.find((c) => c.id === p.cuenta) || {}).nombre || p.cuenta} ·{" "}
@@ -5287,11 +5324,12 @@ function DiaPago({ nombre, fecha, ventasDia, pagosDia, usuario, puedePagar, onPa
                 </button>
               )}
             </div>
-          ))}
+            )
+          )}
           {ventasDia.length > 0 && (
             <div className="pago-acciones">
               <button type="button" className="btn btn-secundario" onClick={() => setVerResumen(true)}>
-                <MessageCircle size={15} /> Resumen para WhatsApp
+                <MessageCircle size={15} /> Resumen de Pago
               </button>
             </div>
           )}
@@ -5317,7 +5355,7 @@ function DiaPago({ nombre, fecha, ventasDia, pagosDia, usuario, puedePagar, onPa
   );
 }
 
-function TabPago({ ventas, pagos, usuario, esGerente, vendedores, onPagar, leerFoto }) {
+function TabPago({ ventas, pagos, usuario, esGerente, vendedores, onPagar, onAprobar, leerFoto }) {
   const [fotoVer, setFotoVer] = useState(null);
   const hoy = todayISO();
   const desde = sumarDiasISO(hoy, -(DIAS_HISTORIAL_PAGOS - 1));
@@ -5338,7 +5376,10 @@ function TabPago({ ventas, pagos, usuario, esGerente, vendedores, onPagar, leerF
     return (
       <div>
         <h2 className="venta-titulo">Pagos de costos</h2>
-        <p className="texto-ayuda">Costos que cada tienda debe transferirte al final del día (últimos {DIAS_HISTORIAL_PAGOS} días).</p>
+        <p className="texto-ayuda">
+          Costos que cada tienda debe transferirte al final del día (últimos {DIAS_HISTORIAL_PAGOS} días). Toca el estado para
+          aprobar el pago: se confirman solos los tickets de esas ventas.
+        </p>
         {filas.length === 0 && <p className="vacio">No hay costos por cobrar en estos días.</p>}
         {filas.map((d) => (
           <div key={d.fecha} className="grupo-dia">
@@ -5357,6 +5398,7 @@ function TabPago({ ventas, pagos, usuario, esGerente, vendedores, onPagar, leerF
                   pagosDia={t.pagosDia}
                   usuario={usuario}
                   puedePagar={false}
+                  onAprobar={onAprobar}
                   onVerFoto={verFoto}
                   abiertoInicial={false}
                 />
@@ -5644,6 +5686,25 @@ function App() {
     avisarSiFalla(dbRef.current.guardarVenta(venta, fotos));
     setToast("Venta actualizada.");
   }
+  function aprobarPagoDia({ nombre, fecha, total, ventaIds, sinTicket, yaAprobado }) {
+    if (!yaAprobado) {
+      const aprobacion = {
+        id: "~pago_" + uid(),
+        tipo: "pago",
+        aprobacion: true,
+        vendedor: nombre,
+        fecha,
+        monto: 0,
+        aprobadoTotal: total,
+        aprobadoPor: usuario,
+        ventaIds,
+        pagadoEn: new Date().toISOString(),
+      };
+      avisarSiFalla(dbRef.current.guardarPago(aprobacion, null));
+    }
+    if (sinTicket.length) confirmarTickets(sinTicket);
+    setToast(`Pago de ${nombre} aprobado.`);
+  }
   function registrarPago(pago, foto) {
     avisarSiFalla(dbRef.current.guardarPago(pago, foto));
     setToast("Pago registrado.");
@@ -5804,6 +5865,7 @@ function App() {
                 esGerente={esGerente}
                 vendedores={VENDEDORES}
                 onPagar={registrarPago}
+                onAprobar={esGerente ? aprobarPagoDia : undefined}
                 leerFoto={(id) => dbRef.current.leerFoto(id)}
               />
             )}

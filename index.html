@@ -119,7 +119,7 @@ if (!cfg || !cfg.apiKey || !cfg.projectId) {
       },
       guardarPago: (pago, foto) => {
         const lote = writeBatch(db);
-        lote.set(refFoto(foto.id), { ...limpio(foto), subida: new Date().toISOString() });
+        if (foto) lote.set(refFoto(foto.id), { ...limpio(foto), subida: new Date().toISOString() });
         lote.set(doc(db, 'ventas', pago.id), limpio(pago));
         return lote.commit();
       },
