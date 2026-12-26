@@ -1131,7 +1131,7 @@ const GLOBAL_STYLES = `
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 32px 20px;
+  padding: calc(32px + env(safe-area-inset-top)) 20px calc(32px + env(safe-area-inset-bottom));
   gap: 36px;
 }
 .login-marca { text-align: center; position: relative; }
@@ -1230,7 +1230,8 @@ const GLOBAL_STYLES = `
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 16px 18px 12px;
+  /* En el telefono la app ocupa toda la pantalla: se deja el espacio de la barra de estado / notch */
+  padding: calc(16px + env(safe-area-inset-top)) 18px 12px;
   border-bottom: 1px solid var(--border);
 }
 .marca { display: flex; flex-direction: column; min-width: 0; }
@@ -1549,7 +1550,8 @@ const GLOBAL_STYLES = `
 }
 .modal {
   background: var(--surface); border: 1px solid var(--border-strong); border-radius: 14px 14px 0 0;
-  padding: 20px 18px 24px; width: 100%; max-width: 480px; max-height: 92vh; overflow-y: auto;
+  padding: 20px 18px calc(24px + env(safe-area-inset-bottom)); width: 100%; max-width: 480px;
+  max-height: calc(92vh - env(safe-area-inset-top)); overflow-y: auto;
 }
 .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
 .modal-header h2 { font-family: var(--font-display); font-size: 19px; font-weight: 600; margin: 0; }
@@ -1574,7 +1576,7 @@ const GLOBAL_STYLES = `
 .error-texto { color: var(--red); font-size: 12.5px; margin: -6px 0 12px; }
 
 .toast {
-  position: fixed; top: 14px; left: 50%; transform: translateX(-50%); max-width: calc(100vw - 32px); text-align: center;
+  position: fixed; top: calc(14px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); max-width: calc(100vw - 32px); text-align: center;
   background: var(--surface-3); border: 1px solid var(--border-strong); color: var(--ivory);
   padding: 11px 18px; border-radius: 999px; font-size: 13px; z-index: 60;
 }
