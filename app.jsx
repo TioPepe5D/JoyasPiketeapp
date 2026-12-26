@@ -176,6 +176,8 @@ function normalizarItem(item) {
 const PIN_INICIAL = "1234";
 // Costo fijo por bolsas courier en cada venta Online de estas tiendas (se suma al costo de la venta).
 const COSTO_COURIER = { "Joyas BrilliantBlue": 220 };
+// Lo que realmente le cuestan las bolsas al gerente (la diferencia es ganancia suya).
+const COSTO_REAL_COURIER = 120;
 // PIN propio de algunas cuentas (reemplaza al inicial si todavia no se cambio).
 const PINS_PROPIOS = { Ignacio: "8383" };
 
@@ -723,7 +725,7 @@ function calcularCostoRealVenta(venta, costosReales) {
       return acc + Math.round(total);
     }
     return acc + (it.costo || 0);
-  }, 0) + Math.round(venta.costoCourier || 0); // bolsas courier: se cobran a lo que cuestan
+  }, 0) + (venta.costoCourier > 0 ? COSTO_REAL_COURIER : 0); // bolsas courier: costo real $120
 }
 
 // Ganancia real del gerente (Joyas Pikete) en una venta. Los vendedores ven su ganancia con el costo de vendedores;
