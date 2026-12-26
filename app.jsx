@@ -56,7 +56,6 @@ const PRECIOS_INICIALES = {
   "Cadenas Mujer": 550,
   "Aros, Colgantes, Anillos Microzircon": 950,
   "Colgantes Lisos": 950,
-  "Aros Lisos": 950,
   "Cadenas Microzircon": 800,
   "Tennis Normal": 800,
   "Tennis Conector": 850,
@@ -72,7 +71,6 @@ const COSTOS_REALES_INICIALES = {
   "Cadenas Mujer": 410,
   "Aros, Colgantes, Anillos Microzircon": 650,
   "Colgantes Lisos": 550,
-  "Aros Lisos": 650,
   "Cadenas Microzircon": 660,
   "Tennis Normal": 450,
   "Tennis Conector": 500,
@@ -88,7 +86,6 @@ const ICONOS_MATERIALES = {
   "Cadenas Mujer": "👩",
   "Aros, Colgantes, Anillos Microzircon": "💎",
   "Colgantes Lisos": "🔹",
-  "Aros Lisos": "🔹",
   "Cadenas Microzircon": "💎",
   "Tennis Normal": "🌟",
   "Tennis Conector": "🌟",
@@ -117,6 +114,13 @@ const RENOMBRES_CATEGORIAS = {
   "Aros y Colgantes Microzircon": CATEGORIA_AROS_COLGANTES_ANILLOS,
   "Anillos Microzircon": CATEGORIA_AROS_COLGANTES_ANILLOS,
 };
+const CATEGORIAS_ELIMINADAS = ["Aros Lisos"];
+// Las que mas se venden van primero en el selector de categoria (y son la categoria por defecto de un producto nuevo).
+const CATEGORIAS_DESTACADAS = [CATEGORIA_AROS_COLGANTES_ANILLOS];
+function ordenarCategorias(nombres) {
+  const destacadas = CATEGORIAS_DESTACADAS.filter((n) => nombres.includes(n));
+  return [...destacadas, ...nombres.filter((n) => !destacadas.includes(n))];
+}
 function nombreCategoria(nombre) {
   return RENOMBRES_CATEGORIAS[nombre] || nombre;
 }
@@ -143,6 +147,12 @@ function fusionarYEliminarCategorias(catalogo) {
     delete copia["Colgantes Microzircon"];
     cambio = true;
   }
+  // Categorias que ya no se venden.
+  CATEGORIAS_ELIMINADAS.forEach((nombre) => {
+    if (copia[nombre] == null) return;
+    delete copia[nombre];
+    cambio = true;
+  });
   // El nuevo nombre conserva el precio que tenia "Aros y Colgantes Microzircon"; "Anillos Microzircon" se elimina.
   Object.entries(RENOMBRES_CATEGORIAS).forEach(([viejo, nuevo]) => {
     if (copia[viejo] == null) return;
@@ -2458,7 +2468,7 @@ function ListaPersonas({ personas, valor, onCambio, conVacio }) {
 
 // clientesDe: solo para ayudantes (ej. Ignacio). Primero elige de que negocio es el cliente y no ve ganancias.
 function VentaForm({ mode, data, usuario, esGerente, precios, personas, clientesDe, costosReales, comisiones, embebido = false, onCerrar, onLimpiar, onGuardar }) {
-  const materiales = Object.keys(precios);
+  const materiales = ordenarCategorias(Object.keys(precios));
   const esAyudante = !!clientesDe;
   const ocultarGanancia = esAyudante;
   const [negocio, setNegocio] = useState(esAyudante ? (data && data.vendedor) || "" : usuario);
@@ -4729,10 +4739,6 @@ function prepararConfig(config) {
     precios = { ...precios, [CATEGORIA_AROS_COLGANTES_ANILLOS]: 950 };
     if (!faltantes.includes("precios")) faltantes.push("precios");
   }
-  if (precios["Aros Lisos"] == null) {
-    precios = { ...precios, "Aros Lisos": 950 };
-    if (!faltantes.includes("precios")) faltantes.push("precios");
-  }
   if (precios["Plata Italiana 925"] == null) {
     precios = { ...precios, "Plata Italiana 925": 2400 };
     if (!faltantes.includes("precios")) faltantes.push("precios");
@@ -4741,11 +4747,6 @@ function prepararConfig(config) {
   const fusionReal = fusionarYEliminarCategorias(config.costosReales || COSTOS_REALES_INICIALES);
   let costosReales = fusionReal.catalogo;
   if (!config.costosReales || fusionReal.cambio) faltantes.push("costosReales");
-  // 550 fue el valor provisorio de la primera version; el costo real correcto es 650.
-  if (costosReales["Aros Lisos"] == null || costosReales["Aros Lisos"] === 550) {
-    costosReales = { ...costosReales, "Aros Lisos": 650 };
-    if (!faltantes.includes("costosReales")) faltantes.push("costosReales");
-  }
   // Mismo caso en el costo real: quedo con 550 y el correcto es 650.
   if (
     costosReales[CATEGORIA_AROS_COLGANTES_ANILLOS] == null ||
