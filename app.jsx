@@ -54,7 +54,7 @@ const PRECIOS_INICIALES = {
   "Cadenas Hombre": 520,
   "Pulseras Hombre y mujer": 550,
   "Cadenas Mujer": 550,
-  "Aros y Colgantes Microzircon": 850,
+  "Aros, Colgantes, Anillos Microzircon": 850,
   "Colgantes Lisos": 950,
   "Aros Lisos": 950,
   "Cadenas Microzircon": 800,
@@ -63,7 +63,6 @@ const PRECIOS_INICIALES = {
   "Pulsera Conector": 650,
   "Oro Goldfit": 1700,
   "Cadenas Delgadas": 650,
-  "Anillos Microzircon": 950,
   "Plata Italiana 925": 2400,
 };
 
@@ -71,7 +70,7 @@ const COSTOS_REALES_INICIALES = {
   "Cadenas Hombre": 390,
   "Pulseras Hombre y mujer": 410,
   "Cadenas Mujer": 410,
-  "Aros y Colgantes Microzircon": 550,
+  "Aros, Colgantes, Anillos Microzircon": 550,
   "Colgantes Lisos": 550,
   "Aros Lisos": 650,
   "Cadenas Microzircon": 660,
@@ -80,7 +79,6 @@ const COSTOS_REALES_INICIALES = {
   "Pulsera Conector": 480,
   "Oro Goldfit": 1300,
   "Cadenas Delgadas": 410,
-  "Anillos Microzircon": 0,
   "Plata Italiana 925": 1700,
 };
 
@@ -88,7 +86,7 @@ const ICONOS_MATERIALES = {
   "Cadenas Hombre": "👨",
   "Pulseras Hombre y mujer": "📿",
   "Cadenas Mujer": "👩",
-  "Aros y Colgantes Microzircon": "💎",
+  "Aros, Colgantes, Anillos Microzircon": "💎",
   "Colgantes Lisos": "🔹",
   "Aros Lisos": "🔹",
   "Cadenas Microzircon": "💎",
@@ -97,7 +95,6 @@ const ICONOS_MATERIALES = {
   "Pulsera Conector": "🪢",
   "Oro Goldfit": "🍯",
   "Cadenas Delgadas": "👩",
-  "Anillos Microzircon": "💍",
   "Plata Italiana 925": "🥈",
 };
 const ICONO_MATERIAL_DEFAULT = "💠";
@@ -113,11 +110,32 @@ function iconoMaterial(nombre) {
   return ICONOS_MATERIALES[nombre] || ICONO_MATERIAL_DEFAULT;
 }
 
+// Categorias que cambiaron de nombre o se juntaron en otra: nombre antiguo -> nombre actual.
+// Se aplica al catalogo, a los lotes y a los productos de las ventas ya registradas.
+const CATEGORIA_AROS_COLGANTES_ANILLOS = "Aros, Colgantes, Anillos Microzircon";
+const RENOMBRES_CATEGORIAS = {
+  "Aros y Colgantes Microzircon": CATEGORIA_AROS_COLGANTES_ANILLOS,
+  "Anillos Microzircon": CATEGORIA_AROS_COLGANTES_ANILLOS,
+};
+function nombreCategoria(nombre) {
+  return RENOMBRES_CATEGORIAS[nombre] || nombre;
+}
+// Renombra las claves de un objeto {categoria: valor}; si dos claves caen en el mismo nombre, se suman.
+function renombrarClavesCategorias(obj) {
+  if (!obj) return obj;
+  const res = {};
+  Object.entries(obj).forEach(([m, g]) => {
+    const n = nombreCategoria(m);
+    res[n] = res[n] != null ? (parseFloat(res[n]) || 0) + (parseFloat(g) || 0) : g;
+  });
+  return res;
+}
+
 function fusionarYEliminarCategorias(catalogo) {
   const copia = { ...catalogo };
   let cambio = false;
   if (copia["Aros Microzircon"] != null || copia["Colgantes Microzircon"] != null) {
-    if (copia["Aros y Colgantes Microzircon"] == null) {
+    if (copia["Aros y Colgantes Microzircon"] == null && copia[CATEGORIA_AROS_COLGANTES_ANILLOS] == null) {
       copia["Aros y Colgantes Microzircon"] =
         copia["Aros Microzircon"] != null ? copia["Aros Microzircon"] : copia["Colgantes Microzircon"];
     }
@@ -125,6 +143,13 @@ function fusionarYEliminarCategorias(catalogo) {
     delete copia["Colgantes Microzircon"];
     cambio = true;
   }
+  // El nuevo nombre conserva el precio que tenia "Aros y Colgantes Microzircon"; "Anillos Microzircon" se elimina.
+  Object.entries(RENOMBRES_CATEGORIAS).forEach(([viejo, nuevo]) => {
+    if (copia[viejo] == null) return;
+    if (copia[nuevo] == null) copia[nuevo] = copia[viejo];
+    delete copia[viejo];
+    cambio = true;
+  });
   return { catalogo: copia, cambio };
 }
 
@@ -245,7 +270,8 @@ async function prepararFotoPesa(archivo, usuario) {
 }
 
 function fotosDeVenta(venta) {
-  return (venta.items || []).filter((it) => it.foto && it.foto.id).map((it) => it.foto);
+  const deItems = (venta.items || []).filter((it) => it.foto && it.foto.id).map((it) => it.foto);
+  return venta.fotoPedido && venta.fotoPedido.id ? [venta.fotoPedido, ...deItems] : deItems;
 }
 
 function isoDeDate(d) {
@@ -901,12 +927,19 @@ function migrarVenta(v) {
       canal: "presencial",
       cliente: "",
       ...v,
+      items: v.items.map((it) =>
+        it.tipo === "lote"
+          ? { ...it, pesosLote: renombrarClavesCategorias(it.pesosLote) }
+          : it.tipo === "insumo"
+          ? it
+          : { ...it, material: nombreCategoria(it.material) }
+      ),
     };
   }
   const item = {
     id: uid(),
     tipo: v.tipo || "por_gramo",
-    material: v.material,
+    material: nombreCategoria(v.material),
     gramos: v.gramos != null ? v.gramos : null,
     precioGramo: v.precioGramo != null ? v.precioGramo : null,
     costo: v.costo || 0,
@@ -1429,6 +1462,8 @@ const GLOBAL_STYLES = `
 .foto-pesa-info { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .foto-pesa-info b { font-size: 13px; font-weight: 600; }
 .foto-pesa-info small { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.foto-pedido { margin: 4px 0 16px; }
+.foto-pedido .foto-pesa { margin: 0; }
 .foto-venta { border-top: 1px solid var(--border); padding: 12px 0; }
 .foto-venta-titulo { font-size: 14px; font-weight: 600; margin-bottom: 8px; }
 .foto-venta-img { display: block; width: 100%; border-radius: var(--radius); border: 1px solid var(--border-strong); }
@@ -2051,6 +2086,7 @@ function VentaFila({ venta, onEditar, onDuplicar, onEliminar, onResumen, onFotos
       {!ocultarGanancia && <BloqueLiquidacion venta={venta} />}
 
       <div className="venta-fila-detalle">
+        {venta.timestamp && <span>🕒 Registrada {formatFechaHoraSeg(venta.timestamp)}</span>}
         <span>Costo {formatCLP(venta.costoTotal)}</span>
         <span>{venta.canal === "online" ? "Online" : "Presencial"}</span>
         {venta.ventaPorTotal && <span>Monto total</span>}
@@ -2271,7 +2307,7 @@ function InputDinero({ value, onChange, ...resto }) {
   );
 }
 
-function CampoFotoPesa({ foto, dataUrl, obligatoria, usuario, onFoto, onQuitar }) {
+function CampoFotoPesa({ etiqueta = "Foto gramaje", foto, dataUrl, obligatoria, usuario, onFoto, onQuitar }) {
   const ref = useRef(null);
   const [procesando, setProcesando] = useState(false);
   const [err, setErr] = useState("");
@@ -2298,14 +2334,14 @@ function CampoFotoPesa({ foto, dataUrl, obligatoria, usuario, onFoto, onQuitar }
       {foto ? (
         <div className="foto-pesa-lista">
           {dataUrl ? (
-            <img src={dataUrl} alt="Foto de la pesa" className="foto-pesa-mini" />
+            <img src={dataUrl} alt={etiqueta} className="foto-pesa-mini" />
           ) : (
             <span className="foto-pesa-mini foto-pesa-mini-vacia">
               <Camera size={18} />
             </span>
           )}
           <div className="foto-pesa-info">
-            <b>Foto de la pesa</b>
+            <b>{etiqueta}</b>
             <small>{formatFechaHoraSeg(foto.tomadaEn)}</small>
           </div>
           <button type="button" className="link-btn" onClick={abrirCamara} disabled={procesando}>
@@ -2320,7 +2356,7 @@ function CampoFotoPesa({ foto, dataUrl, obligatoria, usuario, onFoto, onQuitar }
       ) : (
         <button type="button" className="btn btn-secundario btn-ancho" onClick={abrirCamara} disabled={procesando}>
           <Camera size={15} />{" "}
-          {procesando ? "Procesando foto..." : `Foto de la pesa (${obligatoria ? "obligatoria" : "opcional"})`}
+          {procesando ? "Procesando foto..." : `${etiqueta} (${obligatoria ? "obligatoria" : "opcional"})`}
         </button>
       )}
       {err && <p className="error-texto">{err}</p>}
@@ -2336,15 +2372,22 @@ function nombreItemVenta(it) {
 
 function FotosVentaModal({ venta, leerFoto, onCerrar }) {
   const items = (venta.items || []).map(normalizarItem);
+  const entradas = [
+    ...(venta.fotoPedido ? [{ clave: "pedido", titulo: "Foto pedido completo", foto: venta.fotoPedido }] : []),
+    ...items.map((it, i) => ({
+      clave: it.id || String(i),
+      titulo: `${it.esRegalo ? "🎁 " : ""}Foto gramaje · ${nombreItemVenta(it)}`,
+      foto: it.foto,
+    })),
+  ];
   const [imagenes, setImagenes] = useState({});
 
   useEffect(() => {
     let vivo = true;
-    items.forEach((it) => {
-      if (!it.foto || !it.foto.id) return;
-      leerFoto(it.foto.id)
-        .then((f) => vivo && setImagenes((prev) => ({ ...prev, [it.foto.id]: f ? f.dataUrl : "error" })))
-        .catch(() => vivo && setImagenes((prev) => ({ ...prev, [it.foto.id]: "error" })));
+    fotosDeVenta(venta).forEach((foto) => {
+      leerFoto(foto.id)
+        .then((f) => vivo && setImagenes((prev) => ({ ...prev, [foto.id]: f ? f.dataUrl : "error" })))
+        .catch(() => vivo && setImagenes((prev) => ({ ...prev, [foto.id]: "error" })));
     });
     return () => {
       vivo = false;
@@ -2355,7 +2398,7 @@ function FotosVentaModal({ venta, leerFoto, onCerrar }) {
     <div className="modal-overlay" onClick={onCerrar}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
-          <h2>Fotos de la pesa</h2>
+          <h2>Fotos de la venta</h2>
           <button className="icon-btn" onClick={onCerrar} aria-label="Cerrar">
             <X size={17} />
           </button>
@@ -2364,32 +2407,29 @@ function FotosVentaModal({ venta, leerFoto, onCerrar }) {
           {venta.cliente || "Sin nombre"} · venta registrada {formatFechaHoraSeg(venta.timestamp)}
           {venta.registradoPor ? ` por ${venta.registradoPor}` : ""}
         </p>
-        {items.map((it, i) => {
-          const img = it.foto && imagenes[it.foto.id];
+        {entradas.map(({ clave, titulo, foto }) => {
+          const img = foto && imagenes[foto.id];
           return (
-            <div key={it.id || i} className="foto-venta">
-              <div className="foto-venta-titulo">
-                {it.esRegalo ? "🎁 " : ""}
-                {nombreItemVenta(it)}
-              </div>
-              {!it.foto ? (
+            <div key={clave} className="foto-venta">
+              <div className="foto-venta-titulo">{titulo}</div>
+              {!foto ? (
                 <p className="foto-venta-sin">Sin foto</p>
               ) : (
                 <>
                   {img === "error" ? (
                     <p className="foto-venta-sin">No se pudo cargar la foto.</p>
                   ) : img ? (
-                    <img src={img} alt={`Pesa: ${nombreItemVenta(it)}`} className="foto-venta-img" />
+                    <img src={img} alt={titulo} className="foto-venta-img" />
                   ) : (
                     <p className="foto-venta-sin">Cargando foto...</p>
                   )}
                   <small className="foto-venta-hora">
-                    Foto tomada {formatFechaHoraSeg(it.foto.tomadaEn)}
-                    {it.foto.por ? ` por ${it.foto.por}` : ""}
+                    Foto tomada {formatFechaHoraSeg(foto.tomadaEn)}
+                    {foto.por ? ` por ${foto.por}` : ""}
                   </small>
-                  {fotoDesfasada(it.foto) && (
+                  {fotoDesfasada(foto) && (
                     <p className="aviso-venta">
-                      Ojo: el archivo de la foto es del {formatFechaHoraSeg(it.foto.archivoFecha)}; no parece tomada en el
+                      Ojo: el archivo de la foto es del {formatFechaHoraSeg(foto.archivoFecha)}; no parece tomada en el
                       momento de la venta.
                     </p>
                   )}
@@ -2446,6 +2486,7 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, clientes
   const [medioPago, setMedioPago] = useState((data && data.medioPago) || "");
   // Fotos tomadas en este formulario que aun no se suben: id de la foto -> imagen (data URL)
   const [fotosNuevas, setFotosNuevas] = useState({});
+  const [fotoPedido, setFotoPedido] = useState((data && data.fotoPedido) || null);
   const fotoObligatoria = fotoObligatoriaPara(usuario);
   // Al editar, los productos que ya estaban guardados sin foto (ventas antiguas) no la exigen.
   const idsGuardados = mode === "editar" && data ? (data.items || []).map((it) => it.id) : [];
@@ -2537,10 +2578,17 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, clientes
     actualizarItem(itemId, { foto: { id: f.id, tomadaEn: f.tomadaEn, archivoFecha: f.archivoFecha, por: f.por } });
   }
 
+  function ponerFotoPedido(f) {
+    setFotosNuevas((prev) => ({ ...prev, [f.id]: f.dataUrl }));
+    setFotoPedido({ id: f.id, tomadaEn: f.tomadaEn, archivoFecha: f.archivoFecha, por: f.por });
+    setErr("");
+  }
+
   function validar() {
     if (fotoObligatoria) {
       const idx = items.findIndex((it) => !it.foto && !idsGuardados.includes(it.id));
-      if (idx !== -1) return `Falta la foto de la pesa en el producto ${idx + 1}.`;
+      if (idx !== -1) return `Falta la foto gramaje en el producto ${idx + 1}.`;
+      if (!fotoPedido && mode !== "editar") return "Falta la foto pedido completo.";
     }
     for (const it of items) {
       if (it.tipo === "por_gramo") {
@@ -2630,6 +2678,7 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, clientes
       timestamp: (data && data.timestamp) || new Date().toISOString(),
     };
     if (medioPago) venta.medioPago = medioPago;
+    if (fotoPedido) venta.fotoPedido = fotoPedido;
     const registradoPor = (data && data.registradoPor) || (esAyudante ? usuario : "");
     if (registradoPor) venta.registradoPor = registradoPor;
     // El ticket del costo se mantiene al editar solo si no cambio el costo ni quien recibio el pago.
@@ -3045,6 +3094,18 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, clientes
             })}
           />
         )}
+
+        <div className="foto-pedido">
+          <CampoFotoPesa
+            etiqueta="Foto pedido completo"
+            foto={fotoPedido}
+            dataUrl={fotoPedido ? fotosNuevas[fotoPedido.id] : null}
+            obligatoria={fotoObligatoria && mode !== "editar"}
+            usuario={usuario}
+            onFoto={ponerFotoPedido}
+            onQuitar={() => setFotoPedido(null)}
+          />
+        </div>
 
         <div className="modal-pie">
           <div className="resumen-calculo">
@@ -4663,10 +4724,6 @@ function prepararConfig(config) {
   const fusionPrecios = fusionarYEliminarCategorias(config.precios || PRECIOS_INICIALES);
   let precios = fusionPrecios.catalogo;
   if (!config.precios || fusionPrecios.cambio) faltantes.push("precios");
-  if (precios["Anillos Microzircon"] == null) {
-    precios = { ...precios, "Anillos Microzircon": 950 };
-    if (!faltantes.includes("precios")) faltantes.push("precios");
-  }
   if (precios["Aros Lisos"] == null) {
     precios = { ...precios, "Aros Lisos": 950 };
     if (!faltantes.includes("precios")) faltantes.push("precios");
@@ -4679,10 +4736,6 @@ function prepararConfig(config) {
   const fusionReal = fusionarYEliminarCategorias(config.costosReales || COSTOS_REALES_INICIALES);
   let costosReales = fusionReal.catalogo;
   if (!config.costosReales || fusionReal.cambio) faltantes.push("costosReales");
-  if (costosReales["Anillos Microzircon"] == null) {
-    costosReales = { ...costosReales, "Anillos Microzircon": 0 };
-    if (!faltantes.includes("costosReales")) faltantes.push("costosReales");
-  }
   // 550 fue el valor provisorio de la primera version; el costo real correcto es 650.
   if (costosReales["Aros Lisos"] == null || costosReales["Aros Lisos"] === 550) {
     costosReales = { ...costosReales, "Aros Lisos": 650 };
@@ -4717,6 +4770,9 @@ function prepararConfig(config) {
   if (!lotes) {
     lotes = [];
     faltantes.push("lotes");
+  } else if (lotes.some((l) => Object.keys(l.pesos || {}).some((m) => RENOMBRES_CATEGORIAS[m]))) {
+    lotes = lotes.map((l) => ({ ...l, pesos: renombrarClavesCategorias(l.pesos) }));
+    if (!faltantes.includes("lotes")) faltantes.push("lotes");
   }
 
   return { precios, costosReales, pins, comisiones, lotes, faltantes };
@@ -4919,8 +4975,9 @@ function App() {
       id: undefined,
       timestamp: undefined,
       ticketCosto: undefined,
+      fotoPedido: undefined,
       fecha: todayISO(),
-      // Una venta nueva necesita sus propias fotos de la pesa.
+      // Una venta nueva necesita sus propias fotos.
       items: (v.items || []).map((it) => ({ ...it, id: uid(), foto: undefined })),
     };
     setModalVenta({ mode: "duplicar", data: copia });
