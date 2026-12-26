@@ -5064,15 +5064,19 @@ function ventasCostoDelDia(ventas, nombre, fecha) {
   return ventas.filter((v) => v.fecha === fecha && v.pagadoA === nombre && requiereTicketCosto(v));
 }
 
+// pagosDia puede traer: pagos del vendedor (con comprobante), "aprobacion" del gerente (Pago Aprobado) y
+// "rechazo" del gerente (lo volvio a Pago pendiente). Tras un rechazo solo cuentan los pagos hechos despues.
 function estadoPagoDia(total, pagosDia, fecha) {
-  const pagado = pagosDia.reduce((a, p) => a + (p.monto || 0), 0);
+  const rechazos = pagosDia.filter((p) => p.rechazo).map((p) => p.pagadoEn || "");
+  const ultimoRechazo = rechazos.length ? rechazos.sort().slice(-1)[0] : "";
+  const validos = pagosDia.filter((p) => !p.rechazo && !p.aprobacion && (!ultimoRechazo || (p.pagadoEn || "") > ultimoRechazo));
+  const pagado = validos.reduce((a, p) => a + (p.monto || 0), 0);
   const falta = Math.max(0, total - pagado);
   if (total <= 0) return { codigo: "sin", pagado, falta: 0 };
-  if (falta > 0 && pagosDia.some((p) => p.aprobacion && p.aprobadoTotal >= total)) return { codigo: "aprobado", pagado, falta: 0 };
+  // Si el gerente aprobo el dia, queda aprobado aunque se haya pagado tarde o no se haya registrado el pago.
+  if (pagosDia.some((p) => p.aprobacion && (p.aprobadoTotal || 0) >= total)) return { codigo: "aprobado", pagado, falta: 0 };
   if (falta > 0) return { codigo: fecha < todayISO() ? "atrasado-pendiente" : "pendiente", pagado, falta };
-  // Si el gerente aprobo el dia, queda aprobado aunque se haya pagado tarde.
-  if (pagosDia.some((p) => p.aprobacion)) return { codigo: "aprobado", pagado, falta: 0 };
-  const tarde = pagosDia.some((p) => !p.aprobacion && isoDeDate(new Date(p.pagadoEn)) > fecha);
+  const tarde = validos.some((p) => isoDeDate(new Date(p.pagadoEn)) > fecha);
   return { codigo: tarde ? "atrasado" : "aprobado", pagado, falta: 0 };
 }
 
@@ -5081,7 +5085,7 @@ function EtiquetaPago({ estado }) {
   if (estado.codigo === "atrasado") return <span className="pago-estado pago-tarde">Pago atrasado</span>;
   if (estado.codigo === "atrasado-pendiente")
     return <span className="pago-estado pago-tarde">Pago atrasado · falta {formatCLP(estado.falta)}</span>;
-  if (estado.codigo === "pendiente") return <span className="pago-estado pago-pendiente">Pendiente de pago</span>;
+  if (estado.codigo === "pendiente") return <span className="pago-estado pago-pendiente">Pago pendiente</span>;
   return null;
 }
 
@@ -5217,8 +5221,8 @@ function textoResumenPago(nombre, fecha, ventasDia, pagosDia, total, estado) {
     });
   lineas.push("", `*Total costos del día: ${formatCLP(total)}*`);
   pagosDia.forEach((p) => {
-    if (p.aprobacion) {
-      lineas.push(`Aprobado por ${p.aprobadoPor || GERENTE} el ${formatFechaHoraSeg(p.pagadoEn)}`);
+    if (p.aprobacion || p.rechazo) {
+      lineas.push(`${p.rechazo ? "Marcado como pago pendiente" : "Aprobado"} por ${p.aprobadoPor || GERENTE} el ${formatFechaHoraSeg(p.pagadoEn)}`);
       return;
     }
     const c = CUENTAS_PAGO.find((x) => x.id === p.cuenta);
@@ -5228,7 +5232,7 @@ function textoResumenPago(nombre, fecha, ventasDia, pagosDia, total, estado) {
     aprobado: "Pago Aprobado ✅",
     atrasado: "Pago atrasado ⚠️",
     "atrasado-pendiente": `Pago atrasado ⚠️ · falta ${formatCLP(estado.falta)}`,
-    pendiente: `Pendiente de pago · falta ${formatCLP(estado.falta)}`,
+    pendiente: `Pago pendiente · falta ${formatCLP(estado.falta)}`,
   }[estado.codigo];
   if (textoEstado) lineas.push(`Estado: ${textoEstado}`);
   return lineas.join("\n");
@@ -5274,17 +5278,30 @@ function DiaPago({ nombre, fecha, ventasDia, pagosDia, usuario, puedePagar, onPa
   const total = ventasDia.reduce((a, v) => a + Math.round(v.costoTotal || 0), 0);
   const estado = estadoPagoDia(total, pagosDia, fecha);
   const sinTicket = ventasDia.filter((v) => !ticketConfirmado(v));
-  // El gerente toca el estado y elige: "Pendiente de pago" o "Pago Aprobado" (este confirma los tickets de esas ventas).
+  // El gerente toca el estado y elige: "Pago pendiente" o "Pago Aprobado" (este confirma los tickets de esas ventas).
   const aprobaciones = pagosDia.filter((p) => p.aprobacion);
   const puedeElegir = !!onAprobar && total > 0;
   const aprobadoPorGerente = aprobaciones.length > 0;
+  const rechazosIds = pagosDia.filter((p) => p.rechazo).map((p) => p.id);
   function elegir(opcion) {
     setMenuEstado(false);
     if (opcion === "aprobado") {
-      if (aprobadoPorGerente && sinTicket.length === 0) return;
-      onAprobar({ nombre, fecha, total, ventaIds: ventasDia.map((v) => v.id), sinTicket: sinTicket.map((v) => v.id), yaAprobado: aprobadoPorGerente });
-    } else if (aprobadoPorGerente && onDesaprobar) {
-      onDesaprobar({ nombre, ids: aprobaciones.map((p) => p.id) });
+      if (estado.codigo === "aprobado" && sinTicket.length === 0) return;
+      onAprobar({
+        nombre,
+        fecha,
+        total,
+        ventaIds: ventasDia.map((v) => v.id),
+        sinTicket: sinTicket.map((v) => v.id),
+        yaAprobado: aprobadoPorGerente && estado.codigo === "aprobado",
+        quitar: [...rechazosIds, ...aprobaciones.map((p) => p.id)].filter(() => estado.codigo !== "aprobado"),
+      });
+    } else if (onDesaprobar) {
+      if (estado.codigo === "pendiente" || estado.codigo === "atrasado-pendiente") return;
+      // Sin las aprobaciones del gerente, ¿sigue pagado por el vendedor? Entonces se marca pendiente con un "rechazo".
+      const sinAprob = estadoPagoDia(total, pagosDia.filter((p) => !p.aprobacion), fecha);
+      const marcar = sinAprob.falta === 0;
+      onDesaprobar({ nombre, fecha, total, ids: aprobaciones.map((p) => p.id), marcarPendiente: marcar, ventaIds: ventasDia.map((v) => v.id) });
     }
   }
   return (
@@ -5310,11 +5327,10 @@ function DiaPago({ nombre, fecha, ventasDia, pagosDia, usuario, puedePagar, onPa
           <span className="pago-menu-titulo">Estado del pago</span>
           <button
             type="button"
-            className={`pago-menu-op op-pendiente ${estado.codigo !== "aprobado" ? "actual" : ""}`}
+            className={`pago-menu-op op-pendiente ${estado.codigo === "pendiente" || estado.codigo === "atrasado-pendiente" ? "actual" : ""}`}
             onClick={() => elegir("pendiente")}
-            disabled={estado.codigo === "aprobado" && !aprobadoPorGerente}
           >
-            <span className="pago-punto punto-rojo" /> Pendiente de pago
+            <span className="pago-punto punto-rojo" /> Pago pendiente
           </button>
           <button
             type="button"
@@ -5349,10 +5365,10 @@ function DiaPago({ nombre, fecha, ventasDia, pagosDia, usuario, puedePagar, onPa
             </div>
           )}
           {pagosDia.map((p) =>
-            p.aprobacion ? (
+            p.aprobacion || p.rechazo ? (
               <div key={p.id} className="pago-hecho">
                 <span>
-                  Aprobado por {p.aprobadoPor || GERENTE} · {formatFechaHoraSeg(p.pagadoEn)}
+                  {p.rechazo ? "Marcado como pago pendiente" : "Aprobado"} por {p.aprobadoPor || GERENTE} · {formatFechaHoraSeg(p.pagadoEn)}
                 </span>
               </div>
             ) : (
@@ -5421,7 +5437,7 @@ function TabPago({ ventas, pagos, usuario, esGerente, vendedores, onPagar, onApr
         <h2 className="venta-titulo">Pagos de costos</h2>
         <p className="texto-ayuda">
           Costos que cada tienda debe transferirte al final del día (últimos {DIAS_HISTORIAL_PAGOS} días). Toca el estado para
-          elegir "Pendiente de pago" o "Pago Aprobado"; al aprobar se confirman solos los tickets de esas ventas.
+          elegir "Pago pendiente" o "Pago Aprobado"; al aprobar se confirman solos los tickets de esas ventas.
         </p>
         {filas.length === 0 && <p className="vacio">No hay costos por cobrar en estos días.</p>}
         {filas.map((d) => (
@@ -5730,7 +5746,8 @@ function App() {
     avisarSiFalla(dbRef.current.guardarVenta(venta, fotos));
     setToast("Venta actualizada.");
   }
-  function aprobarPagoDia({ nombre, fecha, total, ventaIds, sinTicket, yaAprobado }) {
+  function aprobarPagoDia({ nombre, fecha, total, ventaIds, sinTicket, yaAprobado, quitar = [] }) {
+    quitar.forEach((id) => avisarSiFalla(dbRef.current.eliminarVenta(id, [])));
     if (!yaAprobado) {
       const aprobacion = {
         id: "~pago_" + uid(),
@@ -5749,8 +5766,23 @@ function App() {
     if (sinTicket.length) confirmarTickets(sinTicket);
     setToast(`Pago de ${nombre} aprobado.`);
   }
-  function desaprobarPagoDia({ nombre, ids }) {
+  function desaprobarPagoDia({ nombre, fecha, total, ids, marcarPendiente, ventaIds }) {
     ids.forEach((id) => avisarSiFalla(dbRef.current.eliminarVenta(id, [])));
+    if (marcarPendiente) {
+      const rechazo = {
+        id: "~pago_" + uid(),
+        tipo: "pago",
+        rechazo: true,
+        vendedor: nombre,
+        fecha,
+        monto: 0,
+        aprobadoTotal: total,
+        aprobadoPor: usuario,
+        ventaIds,
+        pagadoEn: new Date().toISOString(),
+      };
+      avisarSiFalla(dbRef.current.guardarPago(rechazo, null));
+    }
     setToast(`Pago de ${nombre} vuelve a pendiente.`);
   }
   function registrarPago(pago, foto) {
