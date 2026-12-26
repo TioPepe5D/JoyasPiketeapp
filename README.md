@@ -16,7 +16,7 @@ App web para registrar las ventas de Joyas Pikete y calcular ganancias, comision
 
 - Colección `config`: documentos `precios`, `costosReales`, `pins`, `comisiones` y `lotes`. Se crean solos con los valores iniciales la primera vez que se abre la app. El PIN inicial de todos es `1234`.
 - Colección `ventas`: un documento por venta.
-- Colección `fotos`: una foto de la pesa por producto vendido (imagen comprimida, con fecha y hora impresas). Cada producto de la venta guarda el id de su foto.
+- Fotos de la pesa: también en la colección `ventas`, un documento por foto con id que empieza con `~` (imagen comprimida, con fecha y hora impresas). La lista de ventas pide solo los ids menores que `~`, así no descarga las fotos. Cada producto de la venta guarda el id de su foto.
 
 ## Puesta en marcha
 

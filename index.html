@@ -48,7 +48,7 @@ setTimeout(function () {
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, setDoc, getDoc,
-         updateDoc, deleteDoc, deleteField, writeBatch, onSnapshot } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+         updateDoc, deleteDoc, deleteField, writeBatch, onSnapshot, query, where, documentId } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
 const cfg = window.FIREBASE_CONFIG;
 if (!cfg || !cfg.apiKey || !cfg.projectId) {
@@ -73,7 +73,12 @@ if (!cfg || !cfg.apiKey || !cfg.projectId) {
     });
     const limpio = (v) => JSON.parse(JSON.stringify(v));
     const refVenta = (id) => doc(db, 'ventas', id);
-    const refFoto = (id) => doc(db, 'fotos', id);
+    // Las fotos de la pesa se guardan en la misma colección "ventas" (las reglas actuales ya la permiten),
+    // con un id que empieza con "~". Ese caracter va después de todos los ids de ventas, así la lista de
+    // ventas pide solo los ids menores que "~" y nunca descarga las fotos.
+    const PREFIJO_FOTO = '~';
+    const refFoto = (id) => doc(db, 'ventas', PREFIJO_FOTO + id);
+    const soloVentas = query(collection(db, 'ventas'), where(documentId(), '<', PREFIJO_FOTO));
 
     window.__dbOk({
       // cb(config, desdeCache) con config = { precios, costosReales, pins, comisiones, lotes } (solo las que existan)
@@ -87,12 +92,11 @@ if (!cfg || !cfg.apiKey || !cfg.projectId) {
         }, alFallar);
       },
       escucharVentas(cb, alFallar) {
-        return onSnapshot(collection(db, 'ventas'), (snap) => cb(snap.docs.map((d) => d.data())), alFallar);
+        return onSnapshot(soloVentas, (snap) => cb(snap.docs.map((d) => d.data())), alFallar);
       },
       guardarConfig: (clave, valor) =>
         setDoc(doc(db, 'config', clave), { json: JSON.stringify(valor), actualizado: new Date().toISOString() }),
-      // Las fotos de la pesa van en su propia colección ("fotos"), en el mismo lote que la venta:
-      // o se guarda todo junto, o nada.
+      // Las fotos de la pesa se guardan en el mismo lote que la venta: o se guarda todo junto, o nada.
       guardarVenta: (venta, fotos) => {
         const lote = writeBatch(db);
         ((fotos && fotos.nuevas) || []).forEach((f) =>

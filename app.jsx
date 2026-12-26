@@ -176,8 +176,8 @@ function uid() {
 
 /* ---------- fotos de la pesa ---------- */
 // Cada producto de una venta lleva una foto de la pesa tomada con la camara en el momento.
-// La foto se achica, se le imprime la fecha, hora y quien la tomo, y se guarda aparte (coleccion "fotos")
-// para que el historial no tenga que descargar imagenes.
+// La foto se achica, se le imprime la fecha, hora y quien la tomo, y se guarda en su propio documento
+// (ver index.html) para que el historial no tenga que descargar imagenes.
 const FOTO_OPCIONAL_PARA = [GERENTE, "Joyas BrilliantBlue"];
 function fotoObligatoriaPara(usuario) {
   return !FOTO_OPCIONAL_PARA.includes(usuario);
@@ -2645,7 +2645,7 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, clientes
     const fotosFinal = fotosDeVenta(venta);
     const nuevas = fotosFinal
       .filter((f) => fotosNuevas[f.id])
-      .map((f) => ({ ...f, dataUrl: fotosNuevas[f.id], ventaId: venta.id }));
+      .map((f) => ({ ...f, dataUrl: fotosNuevas[f.id], ventaId: venta.id, fecha: venta.fecha }));
     const idsFinal = fotosFinal.map((f) => f.id);
     const borrar = mode === "editar" && data ? fotosDeVenta(data).map((f) => f.id).filter((id) => !idsFinal.includes(id)) : [];
     onGuardar(venta, { nuevas, borrar });
@@ -4796,7 +4796,9 @@ function App() {
         );
         desuscribir.push(
           db.escucharVentas((lista) => {
-            setVentas((prev) => mismoValor(prev, ordenarPorRegistro(lista.map(migrarVenta))));
+            // Los documentos de fotos (id con "~") no son ventas.
+            const soloVentas = lista.filter((v) => v && v.id && !String(v.id).startsWith("~") && !v.dataUrl);
+            setVentas((prev) => mismoValor(prev, ordenarPorRegistro(soloVentas.map(migrarVenta))));
             ventasListas = true;
             terminarCarga();
           }, alFallar)
