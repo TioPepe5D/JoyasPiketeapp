@@ -174,6 +174,8 @@ function normalizarItem(item) {
 }
 
 const PIN_INICIAL = "1234";
+// Costo fijo por bolsas courier en cada venta Online de estas tiendas (se suma al costo de la venta).
+const COSTO_COURIER = { "Joyas BrilliantBlue": 220 };
 // PIN propio de algunas cuentas (reemplaza al inicial si todavia no se cambio).
 const PINS_PROPIOS = { Ignacio: "8383" };
 
@@ -721,7 +723,7 @@ function calcularCostoRealVenta(venta, costosReales) {
       return acc + Math.round(total);
     }
     return acc + (it.costo || 0);
-  }, 0);
+  }, 0) + Math.round(venta.costoCourier || 0); // bolsas courier: se cobran a lo que cuestan
 }
 
 // Ganancia real del gerente (Joyas Pikete) en una venta. Los vendedores ven su ganancia con el costo de vendedores;
@@ -1190,6 +1192,10 @@ const GLOBAL_STYLES = `
   gap: 10px;
   width: 100%;
   max-width: 340px;
+}
+.courier-linea {
+  display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; margin-bottom: 14px;
+  border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface); font-size: 13px;
 }
 .ganancia-toggle {
   display: inline-flex; align-items: center; gap: 6px; background: transparent; border: none; padding: 0;
@@ -2254,6 +2260,11 @@ function VentaFila({ venta, onEditar, onDuplicar, onEliminar, onResumen, onFotos
             </span>
           );
         })}
+        {venta.costoCourier > 0 && (
+          <span className="chip-item">
+            📦 Bolsas courier <em>{formatCLP(venta.costoCourier)}</em>
+          </span>
+        )}
       </div>
 
       {venta.registradoPor && <div className="venta-registrada-por">Venta realizada por {venta.registradoPor}</div>}
@@ -2800,7 +2811,13 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, clientes
     // Con monto total, cada producto solo aporta su costo; el precio es el de toda la venta.
     return { ...it, calc: hayMonto ? { ...calc, precioVenta: 0, ganancia: -calc.costo } : calc };
   });
-  const costoTotal = itemsCalculados.reduce((a, it) => a + it.calc.costo, 0);
+  // Bolsas courier: costo fijo en las ventas Online de algunas tiendas (ej. Joyas BrilliantBlue). Al editar una
+  // venta antigua que ya era Online y no lo tenia, no se agrega.
+  const tiendaCourier = [negocio, agendo, atendio].find((n) => COSTO_COURIER[n]);
+  const courierAntiguo = mode === "editar" && data && data.canal === "online" && !data.costoCourier;
+  const costoCourier =
+    canal === "online" && tiendaCourier && !courierAntiguo ? COSTO_COURIER[tiendaCourier] : 0;
+  const costoTotal = itemsCalculados.reduce((a, it) => a + it.calc.costo, 0) + costoCourier;
   const precioVentaTotal = hayMonto ? montoNum : itemsCalculados.reduce((a, it) => a + it.calc.precioVenta, 0);
   const gananciaTotal = precioVentaTotal - costoTotal;
 
@@ -2812,7 +2829,7 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, clientes
       if (it.tipo === "por_gramo") return { tipo: "por_gramo", material: it.material, gramos: parseFloat(it.gramos) || 0 };
       return { tipo: "insumo", costo: it.calc.costo };
     });
-    costoRealTotal = calcularCostoRealVenta({ items: itemsReales }, costosReales);
+    costoRealTotal = calcularCostoRealVenta({ items: itemsReales, costoCourier }, costosReales);
   }
   const detRealForm =
     costoRealTotal == null
@@ -2925,6 +2942,7 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, clientes
       items: itemsFinal,
       ventaPorTotal: hayMonto,
       costoTotal: Math.round(costoTotal),
+      ...(costoCourier ? { costoCourier } : {}),
       precioVentaTotal: Math.round(precioVentaTotal),
       gananciaTotal: Math.round(gananciaTotal),
       notas: notas.trim(),
@@ -3070,6 +3088,12 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, clientes
             Venta Online: el primer producto parte en Lotes. Si el lote lleva un insumo incluido, agrégalo con «Agregar
             otro producto».
           </p>
+        )}
+        {costoCourier > 0 && (
+          <div className="courier-linea">
+            <span>📦 Bolsas courier (costo fijo)</span>
+            <b>{tapar(formatCLP(costoCourier))}</b>
+          </div>
         )}
 
         <div className="campo">
