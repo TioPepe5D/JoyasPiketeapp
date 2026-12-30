@@ -58,12 +58,13 @@ const PRECIOS_INICIALES = {
   "Pulseras Hombre y mujer": 550,
   "Cadenas Mujer": 550,
   "Aros, Colgantes, Anillos Microzircon": 950,
-  "Colgantes Lisos": 950,
-  "Cadenas Microzircon": 800,
+  "Colgantes Lisos": 1000,
+  "Cadenas/Pulseras Microzircon": 800,
   "Tennis Normal": 800,
   "Tennis Conector": 850,
   "Pulsera Conector": 650,
   "Oro Goldfit": 1700,
+  "Oro Goldfit Microzircon": 1800,
   "Cadenas Delgadas": 650,
   "Plata Italiana 925": 2400,
 };
@@ -73,12 +74,13 @@ const COSTOS_REALES_INICIALES = {
   "Pulseras Hombre y mujer": 410,
   "Cadenas Mujer": 410,
   "Aros, Colgantes, Anillos Microzircon": 650,
-  "Colgantes Lisos": 550,
-  "Cadenas Microzircon": 660,
+  "Colgantes Lisos": 750,
+  "Cadenas/Pulseras Microzircon": 660,
   "Tennis Normal": 450,
   "Tennis Conector": 500,
   "Pulsera Conector": 480,
   "Oro Goldfit": 1300,
+  "Oro Goldfit Microzircon": 1500,
   "Cadenas Delgadas": 410,
   "Plata Italiana 925": 1700,
 };
@@ -89,11 +91,12 @@ const ICONOS_MATERIALES = {
   "Cadenas Mujer": "👩",
   "Aros, Colgantes, Anillos Microzircon": "💎",
   "Colgantes Lisos": "🔹",
-  "Cadenas Microzircon": "💎",
+  "Cadenas/Pulseras Microzircon": "💎",
   "Tennis Normal": "🌟",
   "Tennis Conector": "🌟",
   "Pulsera Conector": "🪢",
   "Oro Goldfit": "🍯",
+  "Oro Goldfit Microzircon": "🍯",
   "Cadenas Delgadas": "👩",
   "Plata Italiana 925": "🥈",
 };
@@ -116,6 +119,7 @@ const CATEGORIA_AROS_COLGANTES_ANILLOS = "Aros, Colgantes, Anillos Microzircon";
 const RENOMBRES_CATEGORIAS = {
   "Aros y Colgantes Microzircon": CATEGORIA_AROS_COLGANTES_ANILLOS,
   "Anillos Microzircon": CATEGORIA_AROS_COLGANTES_ANILLOS,
+  "Cadenas Microzircon": "Cadenas/Pulseras Microzircon",
 };
 const CATEGORIAS_ELIMINADAS = ["Aros Lisos"];
 // Las que mas se venden van primero en el selector de categoria (y son la categoria por defecto de un producto nuevo).
@@ -139,7 +143,7 @@ function renombrarClavesCategorias(obj) {
 }
 
 function fusionarYEliminarCategorias(catalogo) {
-  const copia = { ...catalogo };
+  let copia = { ...catalogo };
   let cambio = false;
   if (copia["Aros Microzircon"] != null || copia["Colgantes Microzircon"] != null) {
     if (copia["Aros y Colgantes Microzircon"] == null && copia[CATEGORIA_AROS_COLGANTES_ANILLOS] == null) {
@@ -157,13 +161,28 @@ function fusionarYEliminarCategorias(catalogo) {
     cambio = true;
   });
   // El nuevo nombre conserva el precio que tenia "Aros y Colgantes Microzircon"; "Anillos Microzircon" se elimina.
+  // Se renombra en el mismo lugar, para no cambiar el orden de las categorias.
   Object.entries(RENOMBRES_CATEGORIAS).forEach(([viejo, nuevo]) => {
     if (copia[viejo] == null) return;
-    if (copia[nuevo] == null) copia[nuevo] = copia[viejo];
-    delete copia[viejo];
+    const yaEsta = copia[nuevo] != null;
+    const reordenado = {};
+    Object.entries(copia).forEach(([k, v]) => {
+      if (k !== viejo) reordenado[k] = v;
+      else if (!yaEsta) reordenado[nuevo] = v;
+    });
+    copia = reordenado;
     cambio = true;
   });
   return { catalogo: copia, cambio };
+}
+
+// "Productos unitarios": funcionan igual que un lote (gramaje por categoria) pero llevan el nombre del producto.
+function esUnitario(it) {
+  return !!it && it.tipo === "lote" && !!it.unitario;
+}
+function nombreLoteOUnitario(it) {
+  if (esUnitario(it)) return it.nombreLote || "Producto unitario";
+  return it.nombreLote ? `Lote ${it.nombreLote}` : "Lote";
 }
 
 function normalizarItem(item) {
@@ -562,7 +581,7 @@ function textoProductosVenta(v) {
   return (v.items || [])
     .map((item) => {
       const it = normalizarItem(item);
-      if (it.tipo === "lote") return `Lote${it.nombreLote ? " " + it.nombreLote : ""} (${formatGramos(gramosDeVenta({ items: [it] }))})`;
+      if (it.tipo === "lote") return `${nombreLoteOUnitario(it)} (${formatGramos(gramosDeVenta({ items: [it] }))})`;
       if (it.tipo === "insumo") return `${it.material}${it.cantidad > 1 ? " x" + it.cantidad : ""}`;
       return `${it.material} ${formatGramos(it.gramos)}`;
     })
@@ -911,6 +930,7 @@ function nuevoItemVacio(materiales, tipo = "por_gramo") {
     cantidad: "1",
     pesosLote: {},
     nombreLote: "",
+    unitario: false,
     esRegalo: false,
     precioVenta: "",
     precioGramoVenta: "",
@@ -938,6 +958,7 @@ function itemAFormulario(item, materiales) {
     cantidad: String(cantidad),
     pesosLote: pesosLoteForm,
     nombreLote: it.tipo === "lote" ? it.nombreLote || "" : "",
+    unitario: esUnitario(it),
     esRegalo: it.esRegalo,
     precioVenta: it.precioVenta != null ? String(it.precioVenta) : "",
     precioGramoVenta: it.precioGramoVenta != null ? String(it.precioGramoVenta) : "",
@@ -1034,9 +1055,9 @@ function construirTextoResumen(venta) {
     if (it.tipo === "lote") {
       const pesos = it.pesosLote || {};
       const gramos = gramosDeVenta({ items: [it] });
-      const nombre = it.nombreLote || "Lote";
-      nombres.push(it.nombreLote || "lote");
-      lineas.push(`📦 ${nombre}${regalo}`);
+      const nombre = esUnitario(it) ? nombreLoteOUnitario(it) : it.nombreLote || "Lote";
+      nombres.push(it.nombreLote || (esUnitario(it) ? "producto" : "lote"));
+      lineas.push(`${esUnitario(it) ? "🏷️" : "📦"} ${nombre}${regalo}`);
       if (!it.nombreLote) {
         lineas.push(
           `  └ ${Object.entries(pesos)
@@ -2223,8 +2244,8 @@ function VentaFila({ venta, onEditar, onDuplicar, onEliminar, onResumen, onFotos
     if (it.tipo === "lote") {
       const n = Object.keys(it.pesosLote || {}).length;
       return {
-        icono: "📦",
-        nombre: it.nombreLote || `Lote (${n} ${n === 1 ? "categoria" : "categorias"})`,
+        icono: esUnitario(it) ? "🏷️" : "📦",
+        nombre: esUnitario(it) ? nombreLoteOUnitario(it) : it.nombreLote || `Lote (${n} ${n === 1 ? "categoria" : "categorias"})`,
         detalle: formatGramos(gramosDeVenta({ items: [it] })),
         precio: !venta.ventaPorTotal && !it.esRegalo ? formatCLP(it.precioVenta) : "",
       };
@@ -2370,6 +2391,8 @@ function SelectorCategoria({ item, onSeleccionar, materiales, precios }) {
   const actual =
     item.tipo === "insumo"
       ? { icono: "🧰", nombre: "Insumos" }
+      : esUnitario(item)
+      ? { icono: "🏷️", nombre: "Productos unitarios" }
       : item.tipo === "lote"
       ? { icono: "📦", nombre: "Lotes" }
       : { icono: iconoMaterial(item.material), nombre: item.material || "Selecciona" };
@@ -2424,14 +2447,25 @@ function SelectorCategoria({ item, onSeleccionar, materiales, precios }) {
               </button>
               <button
                 type="button"
-                className={`selector-material-item ${item.tipo === "lote" ? "seleccionado" : ""}`}
-                onClick={() => elegir({ tipo: "lote" })}
+                className={`selector-material-item ${esUnitario(item) ? "seleccionado" : ""}`}
+                onClick={() => elegir({ tipo: "lote", unitario: true })}
+              >
+                <span className="selector-material-icono">🏷️</span>
+                <span className="selector-material-item-texto">
+                  <span>Productos unitarios</span>
+                </span>
+                {esUnitario(item) && <span className="selector-material-check">✓</span>}
+              </button>
+              <button
+                type="button"
+                className={`selector-material-item ${item.tipo === "lote" && !esUnitario(item) ? "seleccionado" : ""}`}
+                onClick={() => elegir({ tipo: "lote", unitario: false })}
               >
                 <span className="selector-material-icono">📦</span>
                 <span className="selector-material-item-texto">
                   <span>Lotes</span>
                 </span>
-                {item.tipo === "lote" && <span className="selector-material-check">✓</span>}
+                {item.tipo === "lote" && !esUnitario(item) && <span className="selector-material-check">✓</span>}
               </button>
             </div>
           </div>
@@ -2595,7 +2629,7 @@ function CampoFotoPesa({ etiqueta = "Foto gramaje", foto, dataUrl, obligatoria, 
 }
 
 function nombreItemVenta(it) {
-  if (it.tipo === "lote") return it.nombreLote ? `Lote ${it.nombreLote}` : "Lote";
+  if (it.tipo === "lote") return nombreLoteOUnitario(it);
   if (it.tipo === "insumo") return `${it.material}${it.cantidad > 1 ? " x" + it.cantidad : ""}`;
   return `${it.material} ${formatGramos(it.gramos)}`;
 }
@@ -2743,7 +2777,7 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, clientes
     setDescartadas((prev) => [...prev, { ...foto, de, quitadaEn: new Date().toISOString(), quitadaPor: usuario }]);
   }
   function descripcionItemForm(it) {
-    if (it.tipo === "lote") return it.nombreLote ? `Lote ${it.nombreLote}` : "Lote";
+    if (it.tipo === "lote") return nombreLoteOUnitario(it);
     if (it.tipo === "insumo") return it.insumoNombre || "Insumo";
     return `${it.material}${it.gramos ? ` ${String(it.gramos).replace(".", ",")} g` : ""}`;
   }
@@ -2871,7 +2905,11 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, clientes
         if (!it.cantidad || parseFloat(it.cantidad) <= 0) return "Ingresa la cantidad de cada insumo.";
       } else if (it.tipo === "lote") {
         const pesoLote = Object.values(it.pesosLote || {}).reduce((a, v) => a + (parseFloat(v) || 0), 0);
-        if (pesoLote <= 0) return "Ingresa el gramaje de al menos una categoria en el lote.";
+        if (it.unitario && !(it.nombreLote || "").trim()) return "Escribe el nombre de cada producto unitario.";
+        if (pesoLote <= 0)
+          return it.unitario
+            ? "Ingresa el gramaje de al menos una categoria en el producto unitario."
+            : "Ingresa el gramaje de al menos una categoria en el lote.";
       }
       if (!hayMonto && !it.esRegalo) {
         if (it.tipo === "por_gramo") {
@@ -2918,7 +2956,8 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, clientes
           const num = parseFloat(v) || 0;
           if (num > 0) pesosFinal[m] = num;
         });
-        return { ...base, material: "Lote", nombreLote: (it.nombreLote || "").trim(), pesosLote: pesosFinal };
+        const extra = it.unitario ? { unitario: true } : {};
+        return { ...base, material: it.unitario ? "Producto unitario" : "Lote", nombreLote: (it.nombreLote || "").trim(), pesosLote: pesosFinal, ...extra };
       }
       if (it.tipo === "insumo") {
         return { ...base, material: it.insumoNombre.trim(), cantidad: parseFloat(it.cantidad) || 1 };
@@ -3242,12 +3281,12 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, clientes
 
               {it.tipo === "lote" && (
                 <label className="campo">
-                  <span>Nombre del lote (opcional)</span>
+                  <span>{it.unitario ? "Nombre del producto" : "Nombre del lote (opcional)"}</span>
                   <input
                     type="text"
                     value={it.nombreLote}
                     onChange={(e) => actualizarItem(it.id, { nombreLote: e.target.value })}
-                    placeholder="Ej. Lote 1, Navidad"
+                    placeholder={it.unitario ? "Ej. Anillo corazón, Colgante cruz" : "Ej. Lote 1, Navidad"}
                   />
                 </label>
               )}
@@ -5561,6 +5600,29 @@ function TabPago({ ventas, pagos, usuario, esGerente, vendedores, onPagar, onApr
 
 // Completa la configuracion guardada con los valores iniciales y aplica las migraciones de categorias.
 // "faltantes" son las claves que hay que (re)guardar porque no existian o cambiaron al migrarlas.
+// Pone los valores nuevos; una categoria que no existia queda junto a la parecida (ej. "Oro Goldfit Microzircon" tras "Oro Goldfit").
+function aplicarPrecios(catalogo, nuevos) {
+  let res = { ...catalogo };
+  Object.entries(nuevos).forEach(([nombre, valor]) => {
+    if (res[nombre] != null) {
+      res[nombre] = valor;
+      return;
+    }
+    const vecina = Object.keys(res).find((k) => nombre.startsWith(k + " "));
+    if (!vecina) {
+      res[nombre] = valor;
+      return;
+    }
+    const ordenado = {};
+    Object.entries(res).forEach(([k, v]) => {
+      ordenado[k] = v;
+      if (k === vecina) ordenado[nombre] = valor;
+    });
+    res = ordenado;
+  });
+  return res;
+}
+
 function prepararConfig(config) {
   const faltantes = [];
 
@@ -5592,6 +5654,23 @@ function prepararConfig(config) {
     costosReales = { ...costosReales, "Plata Italiana 925": 1700 };
     if (!faltantes.includes("costosReales")) faltantes.push("costosReales");
   }
+
+  // Cambios de precios que se aplican una sola vez (despues el gerente los puede editar en Ajustes).
+  let migraciones = Array.isArray(config.migraciones) ? config.migraciones : [];
+  const MIGRACIONES_PRECIOS = [
+    {
+      id: "2026-12-colgantes-lisos-oro-goldfit-microzircon",
+      precios: { "Colgantes Lisos": 1000, "Oro Goldfit Microzircon": 1800 },
+      costosReales: { "Colgantes Lisos": 750, "Oro Goldfit Microzircon": 1500 },
+    },
+  ];
+  MIGRACIONES_PRECIOS.forEach((m) => {
+    if (migraciones.includes(m.id)) return;
+    precios = aplicarPrecios(precios, m.precios);
+    costosReales = aplicarPrecios(costosReales, m.costosReales);
+    migraciones = [...migraciones, m.id];
+    ["precios", "costosReales", "migraciones"].forEach((k) => !faltantes.includes(k) && faltantes.push(k));
+  });
 
   let pins = config.pins;
   if (!pins) {
@@ -5628,7 +5707,7 @@ function prepararConfig(config) {
     if (!faltantes.includes("lotes")) faltantes.push("lotes");
   }
 
-  return { precios, costosReales, pins, comisiones, lotes, faltantes };
+  return { precios, costosReales, pins, comisiones, lotes, migraciones, faltantes };
 }
 
 // Mantiene el valor anterior si no cambio, para no reiniciar formularios abiertos (p. ej. Precios) en cada sincronizacion.
