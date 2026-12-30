@@ -176,9 +176,10 @@ function fusionarYEliminarCategorias(catalogo) {
   return { catalogo: copia, cambio };
 }
 
-// "Productos unitarios": funcionan igual que un lote (gramaje por categoria) pero llevan el nombre del producto.
+// "Productos unitarios": funcionan igual que los insumos (nombre, costo unitario y cantidad).
+// (Los primeros se guardaron como lote con nombre; se siguen mostrando bien.)
 function esUnitario(it) {
-  return !!it && it.tipo === "lote" && !!it.unitario;
+  return !!it && !!it.unitario && (it.tipo === "insumo" || it.tipo === "lote");
 }
 function nombreLoteOUnitario(it) {
   if (esUnitario(it)) return it.nombreLote || "Producto unitario";
@@ -1071,7 +1072,7 @@ function construirTextoResumen(venta) {
     }
     if (it.tipo === "insumo") {
       nombres.push(it.material);
-      lineas.push(`🧰 ${it.material}${it.cantidad > 1 ? ` x${it.cantidad}` : ""}${regalo}`);
+      lineas.push(`${esUnitario(it) ? "🏷️" : "🧰"} ${it.material}${it.cantidad > 1 ? ` x${it.cantidad}` : ""}${regalo}`);
       if (!sinPrecios || it.esRegalo) lineas.push(`  └ ${precio}`);
       lineas.push("");
       return;
@@ -2251,7 +2252,7 @@ function VentaFila({ venta, onEditar, onDuplicar, onEliminar, onResumen, onFotos
       };
     }
     if (it.tipo === "insumo") {
-      return { icono: "🧰", nombre: it.material, detalle: it.cantidad > 1 ? `x${it.cantidad}` : "", precio: "" };
+      return { icono: esUnitario(it) ? "🏷️" : "🧰", nombre: it.material, detalle: it.cantidad > 1 ? `x${it.cantidad}` : "", precio: "" };
     }
     return { icono: iconoMaterial(it.material), nombre: it.material, detalle: formatGramos(it.gramos), precio: "" };
   }
@@ -2388,11 +2389,10 @@ function VentaFila({ venta, onEditar, onDuplicar, onEliminar, onResumen, onFotos
 function SelectorCategoria({ item, onSeleccionar, materiales, precios }) {
   const [abierto, setAbierto] = useState(false);
 
-  const actual =
-    item.tipo === "insumo"
+  const actual = esUnitario(item)
+    ? { icono: "🏷️", nombre: "Productos unitarios" }
+    : item.tipo === "insumo"
       ? { icono: "🧰", nombre: "Insumos" }
-      : esUnitario(item)
-      ? { icono: "🏷️", nombre: "Productos unitarios" }
       : item.tipo === "lote"
       ? { icono: "📦", nombre: "Lotes" }
       : { icono: iconoMaterial(item.material), nombre: item.material || "Selecciona" };
@@ -2436,19 +2436,19 @@ function SelectorCategoria({ item, onSeleccionar, materiales, precios }) {
               ))}
               <button
                 type="button"
-                className={`selector-material-item ${item.tipo === "insumo" ? "seleccionado" : ""}`}
-                onClick={() => elegir({ tipo: "insumo" })}
+                className={`selector-material-item ${item.tipo === "insumo" && !esUnitario(item) ? "seleccionado" : ""}`}
+                onClick={() => elegir({ tipo: "insumo", unitario: false })}
               >
                 <span className="selector-material-icono">🧰</span>
                 <span className="selector-material-item-texto">
                   <span>Insumos</span>
                 </span>
-                {item.tipo === "insumo" && <span className="selector-material-check">✓</span>}
+                {item.tipo === "insumo" && !esUnitario(item) && <span className="selector-material-check">✓</span>}
               </button>
               <button
                 type="button"
                 className={`selector-material-item ${esUnitario(item) ? "seleccionado" : ""}`}
-                onClick={() => elegir({ tipo: "lote", unitario: true })}
+                onClick={() => elegir({ tipo: "insumo", unitario: true })}
               >
                 <span className="selector-material-icono">🏷️</span>
                 <span className="selector-material-item-texto">
@@ -2900,9 +2900,10 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, clientes
         if (!it.material) return "Selecciona una categoria en cada producto.";
         if (!it.gramos || parseFloat(it.gramos) <= 0) return "Ingresa los gramos en cada producto.";
       } else if (it.tipo === "insumo") {
-        if (!it.insumoNombre.trim()) return "Escribe el nombre de cada insumo.";
-        if (it.costoInsumo === "" || parseFloat(it.costoInsumo) < 0) return "Ingresa el costo de cada insumo.";
-        if (!it.cantidad || parseFloat(it.cantidad) <= 0) return "Ingresa la cantidad de cada insumo.";
+        const que = it.unitario ? "producto unitario" : "insumo";
+        if (!it.insumoNombre.trim()) return `Escribe el nombre de cada ${que}.`;
+        if (it.costoInsumo === "" || parseFloat(it.costoInsumo) < 0) return `Ingresa el costo de cada ${que}.`;
+        if (!it.cantidad || parseFloat(it.cantidad) <= 0) return `Ingresa la cantidad de cada ${que}.`;
       } else if (it.tipo === "lote") {
         const pesoLote = Object.values(it.pesosLote || {}).reduce((a, v) => a + (parseFloat(v) || 0), 0);
         if (it.unitario && !(it.nombreLote || "").trim()) return "Escribe el nombre de cada producto unitario.";
@@ -2960,7 +2961,7 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, clientes
         return { ...base, material: it.unitario ? "Producto unitario" : "Lote", nombreLote: (it.nombreLote || "").trim(), pesosLote: pesosFinal, ...extra };
       }
       if (it.tipo === "insumo") {
-        return { ...base, material: it.insumoNombre.trim(), cantidad: parseFloat(it.cantidad) || 1 };
+        return { ...base, material: it.insumoNombre.trim(), cantidad: parseFloat(it.cantidad) || 1, ...(it.unitario ? { unitario: true } : {}) };
       }
       return {
         ...base,
@@ -3050,6 +3051,7 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, clientes
         cantidad: parseFloat(it.cantidad) || 1,
         costo: it.calc.costo,
         esRegalo: it.esRegalo,
+        unitario: !!it.unitario,
       });
     }
   });
@@ -3246,12 +3248,12 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, clientes
               {it.tipo === "insumo" && (
                 <>
                   <label className="campo">
-                    <span>Nombre del insumo</span>
+                    <span>{it.unitario ? "Nombre del producto" : "Nombre del insumo"}</span>
                     <input
                       type="text"
                       value={it.insumoNombre}
                       onChange={(e) => actualizarItem(it.id, { insumoNombre: e.target.value })}
-                      placeholder="Ej: broche, cierre, caja"
+                      placeholder={it.unitario ? "Ej: anillo corazón, reloj" : "Ej: broche, cierre, caja"}
                     />
                   </label>
                   <div className="campos-fila">
@@ -3411,14 +3413,14 @@ function VentaForm({ mode, data, usuario, esGerente, precios, personas, clientes
               ))}
             </>
           )}
-          <h4>Insumos vendidos</h4>
+          <h4>Insumos y productos unitarios</h4>
           {insumosLista.length === 0 ? (
             <p className="resumen-vacio">Sin insumos</p>
           ) : (
             insumosLista.map((x, i) => (
               <div key={i} className="resumen-linea">
                 <span>
-                  {x.esRegalo ? "🎁 " : "🧰 "}
+                  {x.esRegalo ? "🎁 " : x.unitario ? "🏷️ " : "🧰 "}
                   {x.nombre}
                   {x.cantidad > 1 ? ` x${x.cantidad}` : ""}
                 </span>
